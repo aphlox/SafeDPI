@@ -52,7 +52,7 @@ Konsolda denemek için yönetici olarak `safedpi.exe -v --domains ...` komutunu 
 
 ### Derleme
 - **Programlar:** Visual Studio 2022/2026 C++ araçlarıyla `build.cmd` dosyasını çalıştırın. Çıktılar `bin\safedpi.exe` (hizmet) ve `bin\safedpi-tray.exe` (tray simgesi) olur.
-- **MSI:** `installeruild_msi.cmd` dosyasını çalıştırın. WiX 5 gerekir: `dotnet tool install --global wix --version 5.0.2`. Çıktı `bin\SafeDPI-x.y.z.msi` olur.
+- **MSI:** `installer\build_msi.cmd` dosyasını çalıştırın. WiX 5 gerekir: `dotnet tool install --global wix --version 5.0.2`. Çıktı `bin\SafeDPI-x.y.z.msi` olur.
 - `ndis\` klasörü [wiresock/ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 kaynaklarıdır (MIT, `ndis\LICENSE`) ve programın içine statik olarak derlenir.
 
 ### Notlar
@@ -81,6 +81,6 @@ SafeDPI is a GoodbyeDPI-style DPI bypass that uses the **WinpkFilter (ndisrd) dr
 
 For a manual install, run `safedpi.exe --install [options]` as administrator.
 
-**Build:** run `build.cmd` (MSVC). For the MSI, run `installeruild_msi.cmd` (WiX 5). Bundled [ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 sources are MIT licensed.
+**Build:** run `build.cmd` (MSVC). For the MSI, run `installer\build_msi.cmd` (WiX 5). Bundled [ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 sources are MIT licensed.
 
 Use at your own risk and in line with your local laws.
