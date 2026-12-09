@@ -36,6 +36,7 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <iphlpapi.h>
+#include <sddl.h>
 #include <tchar.h>
 #include <cstdio>
 #include <cstdint>
@@ -653,6 +654,9 @@ static bool parse_args(int argc, char** argv, std::string* passthrough)
 // ---------------------------------------------------------------- service
 
 static const wchar_t* SVC_NAME = L"SafeDPI";
+// default service DACL + SERVICE_START/STOP (RP/WP) for interactive users (IU)
+static const wchar_t* SERVICE_SDDL =
+    L"D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPWPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)";
 static SERVICE_STATUS_HANDLE g_ssh;
 static SERVICE_STATUS g_ss;
 
@@ -696,6 +700,12 @@ static int install_service(const std::string& args)
         s = CreateServiceA(scm, "SafeDPI", "SafeDPI", SERVICE_ALL_ACCESS, SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START,
                            SERVICE_ERROR_NORMAL, cmd.c_str(), nullptr, nullptr, "ndisrd\0\0", nullptr, nullptr);
         if (!s) { printf("CreateService failed %lu\n", GetLastError()); CloseServiceHandle(scm); return 1; }
+    }
+    // let interactive users start/stop it (tray icon) without UAC; rest = Windows defaults
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(SERVICE_SDDL, SDDL_REVISION_1, &sd, nullptr)) {
+        SetServiceObjectSecurity(s, DACL_SECURITY_INFORMATION, sd);
+        LocalFree(sd);
     }
     SERVICE_DESCRIPTIONA d{ (LPSTR)"DPI bypass (GoodbyeDPI style) on the WinpkFilter driver; works together with PS Remote Play 9.x" };
     ChangeServiceConfig2A(s, SERVICE_CONFIG_DESCRIPTION, &d);
