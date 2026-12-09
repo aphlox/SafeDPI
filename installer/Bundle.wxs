@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SafeDPI-Setup.exe (WiX 5 Burn bundle)
+     1) WinpkFilter driver: NOT bundled. Its free license does not grant redistribution, so the setup
+        downloads the official MSI from the wiresock/ndisapi GitHub release at install time
+        (skipped if the ndisrd driver is already installed). It is kept when SafeDPI is uninstalled.
+     2) SafeDPI.msi: embedded. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Bundle Name="SafeDPI" Manufacturer="aphlox" Version="$(var.Version)"
+          UpgradeCode="0F4A9D6C-5B7E-4E21-8C3A-91D2E6B47F18"
+          IconSourceFile="safedpi.ico" AboutUrl="https://github.com/aphlox/SafeDPI">
+
+    <BootstrapperApplication>
+      <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense"
+          LicenseUrl="https://github.com/aphlox/SafeDPI/blob/main/LICENSE"
+          LogoFile="logo.png" ShowVersion="yes" />
+    </BootstrapperApplication>
+
+    <util:RegistrySearch Id="NdisrdSearch" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\ndisrd"
+                         Value="ImagePath" Variable="NdisrdInstalled" Result="exists" Bitness="always64" />
+
+    <Chain>
+      <MsiPackage Id="WinpkFilter" Visible="yes" Permanent="yes" Vital="yes"
+                  SourceFile="deps\$(var.NdisMsi)" Compressed="no"
+                  DownloadUrl="https://github.com/wiresock/ndisapi/releases/download/$(var.NdisTag)/$(var.NdisMsi)"
+                  InstallCondition="NOT NdisrdInstalled" />
+      <MsiPackage Id="SafeDPI" SourceFile="..\bin\SafeDPI-$(var.Version).msi" Compressed="yes" Vital="yes" />
+    </Chain>
+  </Bundle>
+</Wix>
