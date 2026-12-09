@@ -21,14 +21,16 @@ GoodbyeDPI ve zapret'in kullandığı **WinDivert** sürücüsü bu listede (kod
 - **İsteğe bağlı sahte ClientHello:** `--fake ttl` (düşük TTL, otomatik hesaplanır) ya da `--fake badseq`.
 
 ### Kurulum
-1. [WinpkFilter / Windows Packet Filter](https://github.com/wiresock/ndisapi/releases) sürücüsünü kurun (`Windows.Packet.Filter.*.x64.msi`). MSI bu sürücü olmadan kurulmaz.
-2. GoodbyeDPI ya da zapret varsa **durdurun ve otomatik başlamasını kapatın**. WinDivert yüklüyken Remote Play kapanır, ayrıca ikisi aynı anda çalışmamalı.
-3. [Releases](../../releases) sayfasından `SafeDPI-x.y.z.msi` dosyasını indirip kurun. Kurulum şunları yapar:
+1. GoodbyeDPI ya da zapret varsa **durdurun ve otomatik başlamasını kapatın**. WinDivert yüklüyken Remote Play kapanır, ayrıca ikisi aynı anda çalışmamalı.
+2. [Releases](../../releases) sayfasından **`SafeDPI-Setup-x.y.z.exe`** dosyasını indirip çalıştırın. Kurulum şunları yapar:
+   - **WinpkFilter sürücüsü** kurulu değilse, resmi sürümünü [wiresock/ndisapi](https://github.com/wiresock/ndisapi/releases) GitHub sayfasından indirip kurar. Sürücü kurulum dosyasına gömülü değildir, çünkü ücretsiz lisansı yeniden dağıtıma izin vermiyor. Bu yüzden kurulum sırasında internet gerekir. SafeDPI kaldırılsa da sürücü yerinde kalır.
    - **SafeDPI** Windows hizmetini kurar ve başlatır. Hizmet açılışta otomatik başlar ve Discord alan adlarıyla çalışır.
    - **Sistem tepsisine (tray) simge** ekler. Simge her oturum açılışında başlar. Yeşil açık, gri kapalı demektir. Sağ tık menüsünden ya da çift tıkla, UAC sormadan açılıp kapatılabilir.
    - Kayıt dosyası: `C:\ProgramData\SafeDPI\safedpi.log`.
 
 Kaldırmak için: Ayarlar → Uygulamalar → SafeDPI.
+
+**Yalnızca MSI:** WinpkFilter'ı [kendiniz kurduysanız](https://github.com/wiresock/ndisapi/releases) `SafeDPI-x.y.z.msi` dosyası da yeterli. MSI, sürücü kurulu değilse kurulmaz.
 
 **Elle kurulum (MSI olmadan):** yönetici olarak `safedpi.exe --install --domains discord.com,discord.gg,... --log C:\ProgramData\SafeDPI\safedpi.log`. Kaldırmak için `safedpi.exe --uninstall`.
 
@@ -75,9 +77,9 @@ SafeDPI is a GoodbyeDPI-style DPI bypass that uses the **WinpkFilter (ndisrd) dr
 - Everything else is passed in the kernel by a static filter and never reaches user mode.
 
 **Install:**
-1. Install [Windows Packet Filter](https://github.com/wiresock/ndisapi/releases).
-2. Stop and disable GoodbyeDPI/zapret.
-3. Install `SafeDPI-x.y.z.msi` from Releases. It installs the auto-start service and a tray icon (green = on, grey = off) that turns it on and off without a UAC prompt.
+1. Stop and disable GoodbyeDPI/zapret.
+2. If you use the plain MSI, install [Windows Packet Filter](https://github.com/wiresock/ndisapi/releases) first.
+3. Or simply run `SafeDPI-Setup-x.y.z.exe` from Releases: it downloads and installs the official WinpkFilter driver if missing (not bundled, as its free license does not allow redistribution), then installs the auto-start service and a tray icon (green = on, grey = off) that turns it on and off without a UAC prompt.
 
 For a manual install, run `safedpi.exe --install [options]` as administrator.
 
