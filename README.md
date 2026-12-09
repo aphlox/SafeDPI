@@ -1,0 +1,82 @@
+# SafeDPI
+
+**[Türkçe](#türkçe) | [English](#english)**
+
+---
+
+## Türkçe
+
+SafeDPI, GoodbyeDPI tarzı bir DPI aşma aracıdır. **WinDivert yerine [WinpkFilter (ndisrd)](https://github.com/wiresock/ndisapi) sürücüsünü** kullanır.
+
+### Neden?
+PS Remote Play 9.x (Windows) bir koruma katmanıyla geliyor. Bu katman bilgisayarda yasaklı bir sürücü ya da program görürse uygulamayı bilerek kapatıyor. Belirti: açıldıktan birkaç saniye sonra çökme ve `%TEMP%\RemotePlayCrashInfo_*.txt` dosyasında `0xE06709xx` kodu.
+
+GoodbyeDPI ve zapret'in kullandığı **WinDivert** sürücüsü bu listede (kod `0xE0670929`). Hizmeti durdurmak yetmiyor, çünkü sürücü bellekte yüklü kalıyor. WinpkFilter ise listede değil. Bu yüzden SafeDPI açıkken Discord da Remote Play 9.x de çalışıyor.
+
+### Ne yapar
+- **TLS ClientHello (TCP 443):** Bağlantının ilk veri paketini 2. bayttan ikiye böler ve parçaları ters sırada gönderir (GoodbyeDPI `-e 2 --reverse-frag` ile aynı mantık).
+- **DNS (UDP 53):** Sorguları başka bir çözücüye/porta yönlendirir. Varsayılan `77.88.8.8:1253`. Cevapları geri çevirir, böylece DNS zehirlemesi aşılır.
+- **`--domains`:** Yalnızca listedeki alan adlarına dokunur. Site adı (SNI) ilk pakette görünmüyorsa, örneğin büyük post-quantum ClientHello'larda, sunucu IP'si bu alan adlarının DNS cevaplarından öğrenilir. Liste verilmezse bütün HTTPS bağlantılarına uygulanır.
+- **Diğer her şey:** Oyunlar, UDP ve diğer portlar sürücünün çekirdekteki filtresinden doğrudan geçer, programa hiç uğramaz. Trafik başka bir sunucuya yönlendirilmez.
+- **İsteğe bağlı sahte ClientHello:** `--fake ttl` (düşük TTL, otomatik hesaplanır) ya da `--fake badseq`.
+
+### Kurulum
+1. [WinpkFilter / Windows Packet Filter](https://github.com/wiresock/ndisapi/releases) sürücüsünü kurun (`Windows.Packet.Filter.*.x64.msi`).
+2. GoodbyeDPI ya da zapret varsa **durdurun ve otomatik başlamasını kapatın**. WinDivert yüklüyken Remote Play kapanır, ayrıca ikisi aynı anda çalışmamalı.
+3. [Releases](../../releases) sayfasından `safedpi.exe`'yi indirin, örneğin `C:\Program Files\SafeDPI\` klasörüne koyun.
+4. Yönetici olarak:
+   ```
+   safedpi.exe --install --domains discord.com,discord.gg,discordapp.com,discordapp.net,discord.media,discord.co,discordcdn.com,discord.new,dis.gd,discordstatus.com --log C:\ProgramData\SafeDPI\safedpi.log
+   ```
+   Bu komut **SafeDPI** adında, açılışta otomatik başlayan bir Windows hizmeti kurar.
+
+Kaldırmak için: `safedpi.exe --uninstall`
+
+### Seçenekler
+| Seçenek | Açıklama |
+|---|---|
+| `--split N` | bölme konumu, bayt (varsayılan 2, 0 = bölme yok) |
+| `--no-reverse` | parçaları normal sırada gönder |
+| `--fake none\|ttl\|badseq` | sahte ClientHello (varsayılan none) |
+| `--fake-ttl N` | `--fake ttl` için sabit TTL (0 = otomatik) |
+| `--http` | port 80 HTTP isteklerini de böl |
+| `--no-dns` | DNS yönlendirme kapalı |
+| `--dns IP:PORT` | DNS hedefi (varsayılan 77.88.8.8:1253) |
+| `--domains a,b,c` | yalnızca bu alan adları |
+| `--log DOSYA` | kayıt dosyası |
+| `-v` | her değiştirilen paketi kaydet |
+| `--install` / `--uninstall` | hizmet kur / kaldır |
+| `--stop` | konsolda çalışan örneği düzgünce durdur |
+
+Konsolda denemek için yönetici olarak `safedpi.exe -v --domains ...` komutunu çalıştırın, Ctrl+C ile durdurun.
+
+### Derleme
+Visual Studio 2022/2026 C++ araçlarıyla `build.cmd` dosyasını çalıştırın, çıktı `bin\safedpi.exe` olur. `ndis\` klasörü [wiresock/ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 kaynaklarıdır (MIT, `ndis\LICENSE`) ve programın içine statik olarak derlenir.
+
+### Notlar
+- Koruma yazılımları (banka, anti-cheat, Sony'nin koruması) yüklü sürücüleri listeleyebilir. WinpkFilter bugün listelerde değil, ama ileride eklenmeyeceğinin garantisi yok.
+- Yalnızca IPv4 işlenir, IPv6 trafiği olduğu gibi geçer.
+- Sorumluluk kullanıcıdadır. Bulunduğunuz yerin yasalarına uyun.
+
+---
+
+## English
+
+SafeDPI is a GoodbyeDPI-style DPI bypass that uses the **WinpkFilter (ndisrd) driver instead of WinDivert**.
+
+**Why:** PS Remote Play 9.x for Windows ships a protector that deliberately kills the app when it sees a blacklisted driver or tool. **WinDivert**, which GoodbyeDPI and zapret use, is on that list (crash code `0xE0670929` in `%TEMP%\RemotePlayCrashInfo_*.txt`), and stopping the service is not enough because the driver stays loaded. WinpkFilter is not on the list, so SafeDPI and Remote Play 9.x can run side by side.
+
+**What it does:**
+- Splits the first TLS ClientHello segment at byte 2 and sends the pieces in reverse order.
+- Redirects DNS (default `77.88.8.8:1253`) and rewrites the answers.
+- With `--domains` it only touches the listed domains. When the SNI is not in the first segment, it matches on server IPs learned from DNS answers for those domains.
+- Everything else is passed in the kernel by a static filter and never reaches user mode.
+
+**Install:**
+1. Install [Windows Packet Filter](https://github.com/wiresock/ndisapi/releases).
+2. Stop and disable GoodbyeDPI/zapret.
+3. As administrator, run `safedpi.exe --install [options]`.
+
+**Build:** run `build.cmd` (MSVC). Bundled [ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 sources are MIT licensed.
+
+Use at your own risk and in line with your local laws.

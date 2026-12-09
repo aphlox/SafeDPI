@@ -1,0 +1,7 @@
+bin/
+*.obj
+*.pdb
+*.ilk
+*.log
+# local troubleshooting notes (machine specific, not published)
+RemotePlay_Debug_Log.md
