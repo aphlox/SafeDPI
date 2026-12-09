@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SafeDPI MSI (WiX 5). Build: installer\build_msi.cmd -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="SafeDPI" Manufacturer="aphlox" Version="$(var.Version)"
+           UpgradeCode="6B1C3E52-8C0F-4C55-9E1B-2F7A0D4E9A31"
+           Scope="perMachine" Language="1055" Codepage="1254" Compressed="yes">
+
+    <MajorUpgrade DowngradeErrorMessage="SafeDPI'nin daha yeni bir sürümü zaten kurulu." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="safedpi.ico" SourceFile="safedpi.ico" />
+    <Property Id="ARPPRODUCTICON" Value="safedpi.ico" />
+
+    <!-- WinpkFilter (Windows Packet Filter) driver is required -->
+    <Property Id="NDISRD_FOUND">
+      <RegistrySearch Id="NdisrdSearch" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\ndisrd"
+                      Name="ImagePath" Type="raw" Bitness="always64" />
+    </Property>
+    <Launch Condition="Installed OR NDISRD_FOUND"
+            Message="Önce WinpkFilter sürücüsünü kurun (Windows Packet Filter): https://github.com/wiresock/ndisapi/releases" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="SafeDPI" />
+    </StandardDirectory>
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="DATAFOLDER" Name="SafeDPI" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <ComponentGroup Id="Main" Directory="INSTALLFOLDER">
+      <Component Id="ServiceExe" Bitness="always64">
+        <File Id="SafeDpiExe" Source="..\bin\safedpi.exe" KeyPath="yes" />
+        <ServiceInstall Id="SafeDpiService" Name="SafeDPI" DisplayName="SafeDPI"
+                        Description="DPI bypass (GoodbyeDPI style) on the WinpkFilter driver; works together with PS Remote Play 9.x"
+                        Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem"
+                        Arguments="--service --domains $(var.Domains) --log &quot;[DATAFOLDER]safedpi.log&quot;">
+          <ServiceDependency Id="ndisrd" />
+          <!-- Windows default service DACL + start/stop for interactive users (tray icon, no UAC) -->
+          <PermissionEx Sddl="D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPWPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)" />
+        </ServiceInstall>
+        <ServiceControl Id="SafeDpiServiceControl" Name="SafeDPI" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+      </Component>
+
+      <Component Id="TrayExe" Bitness="always64">
+        <File Id="SafeDpiTrayExe" Source="..\bin\safedpi-tray.exe" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                       Name="SafeDPI Tray" Type="string" Value="&quot;[INSTALLFOLDER]safedpi-tray.exe&quot;" />
+        <Shortcut Id="TrayShortcut" Directory="ProgramMenuFolder" Name="SafeDPI"
+                  Description="SafeDPI'yi aç / kapat" Target="[INSTALLFOLDER]safedpi-tray.exe"
+                  WorkingDirectory="INSTALLFOLDER" Icon="safedpi.ico" />
+      </Component>
+
+      <Component Id="Readme" Bitness="always64">
+        <File Id="ReadmeMd" Source="..\README.md" KeyPath="yes" />
+      </Component>
+      <Component Id="License" Bitness="always64">
+        <File Id="LicenseTxt" Source="..\LICENSE" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Component Id="DataFolder" Directory="DATAFOLDER" Guid="2D9E3B9C-31A7-4E6B-9C3F-6A0E5C1B7D24" Bitness="always64">
+      <CreateFolder />
+      <RemoveFile Id="RemoveLogs" Name="*.log" On="uninstall" />
+      <RemoveFolder Id="RemoveDataFolder" On="uninstall" />
+    </Component>
+
+    <Feature Id="Main" Title="SafeDPI" Level="1">
+      <ComponentGroupRef Id="Main" />
+      <ComponentRef Id="DataFolder" />
+    </Feature>
+
+    <!-- close the tray icon before files are replaced/removed -->
+    <util:CloseApplication Id="CloseTray" Target="safedpi-tray.exe" TerminateProcess="0" RebootPrompt="no" />
+
+    <!-- start the tray icon right after installing -->
+    <CustomAction Id="LaunchTray" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]safedpi-tray.exe&quot;" Return="asyncNoWait" Impersonate="yes" />
+    <InstallExecuteSequence>
+      <Custom Action="LaunchTray" After="InstallFinalize" Condition="NOT REMOVE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

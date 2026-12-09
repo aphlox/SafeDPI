@@ -21,16 +21,16 @@ GoodbyeDPI ve zapret'in kullandığı **WinDivert** sürücüsü bu listede (kod
 - **İsteğe bağlı sahte ClientHello:** `--fake ttl` (düşük TTL, otomatik hesaplanır) ya da `--fake badseq`.
 
 ### Kurulum
-1. [WinpkFilter / Windows Packet Filter](https://github.com/wiresock/ndisapi/releases) sürücüsünü kurun (`Windows.Packet.Filter.*.x64.msi`).
+1. [WinpkFilter / Windows Packet Filter](https://github.com/wiresock/ndisapi/releases) sürücüsünü kurun (`Windows.Packet.Filter.*.x64.msi`). MSI bu sürücü olmadan kurulmaz.
 2. GoodbyeDPI ya da zapret varsa **durdurun ve otomatik başlamasını kapatın**. WinDivert yüklüyken Remote Play kapanır, ayrıca ikisi aynı anda çalışmamalı.
-3. [Releases](../../releases) sayfasından `safedpi.exe`'yi indirin, örneğin `C:\Program Files\SafeDPI\` klasörüne koyun.
-4. Yönetici olarak:
-   ```
-   safedpi.exe --install --domains discord.com,discord.gg,discordapp.com,discordapp.net,discord.media,discord.co,discordcdn.com,discord.new,dis.gd,discordstatus.com --log C:\ProgramData\SafeDPI\safedpi.log
-   ```
-   Bu komut **SafeDPI** adında, açılışta otomatik başlayan bir Windows hizmeti kurar.
+3. [Releases](../../releases) sayfasından `SafeDPI-x.y.z.msi` dosyasını indirip kurun. Kurulum şunları yapar:
+   - **SafeDPI** Windows hizmetini kurar ve başlatır. Hizmet açılışta otomatik başlar ve Discord alan adlarıyla çalışır.
+   - **Sistem tepsisine (tray) simge** ekler. Simge her oturum açılışında başlar. Yeşil açık, gri kapalı demektir. Sağ tık menüsünden ya da çift tıkla, UAC sormadan açılıp kapatılabilir.
+   - Kayıt dosyası: `C:\ProgramData\SafeDPI\safedpi.log`.
 
-Kaldırmak için: `safedpi.exe --uninstall`
+Kaldırmak için: Ayarlar → Uygulamalar → SafeDPI.
+
+**Elle kurulum (MSI olmadan):** yönetici olarak `safedpi.exe --install --domains discord.com,discord.gg,... --log C:\ProgramData\SafeDPI\safedpi.log`. Kaldırmak için `safedpi.exe --uninstall`.
 
 ### Seçenekler
 | Seçenek | Açıklama |
@@ -51,7 +51,9 @@ Kaldırmak için: `safedpi.exe --uninstall`
 Konsolda denemek için yönetici olarak `safedpi.exe -v --domains ...` komutunu çalıştırın, Ctrl+C ile durdurun.
 
 ### Derleme
-Visual Studio 2022/2026 C++ araçlarıyla `build.cmd` dosyasını çalıştırın, çıktı `bin\safedpi.exe` olur. `ndis\` klasörü [wiresock/ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 kaynaklarıdır (MIT, `ndis\LICENSE`) ve programın içine statik olarak derlenir.
+- **Programlar:** Visual Studio 2022/2026 C++ araçlarıyla `build.cmd` dosyasını çalıştırın. Çıktılar `bin\safedpi.exe` (hizmet) ve `bin\safedpi-tray.exe` (tray simgesi) olur.
+- **MSI:** `installeruild_msi.cmd` dosyasını çalıştırın. WiX 5 gerekir: `dotnet tool install --global wix --version 5.0.2`. Çıktı `bin\SafeDPI-x.y.z.msi` olur.
+- `ndis\` klasörü [wiresock/ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 kaynaklarıdır (MIT, `ndis\LICENSE`) ve programın içine statik olarak derlenir.
 
 ### Notlar
 - Koruma yazılımları (banka, anti-cheat, Sony'nin koruması) yüklü sürücüleri listeleyebilir. WinpkFilter bugün listelerde değil, ama ileride eklenmeyeceğinin garantisi yok.
@@ -75,8 +77,10 @@ SafeDPI is a GoodbyeDPI-style DPI bypass that uses the **WinpkFilter (ndisrd) dr
 **Install:**
 1. Install [Windows Packet Filter](https://github.com/wiresock/ndisapi/releases).
 2. Stop and disable GoodbyeDPI/zapret.
-3. As administrator, run `safedpi.exe --install [options]`.
+3. Install `SafeDPI-x.y.z.msi` from Releases. It installs the auto-start service and a tray icon (green = on, grey = off) that turns it on and off without a UAC prompt.
 
-**Build:** run `build.cmd` (MSVC). Bundled [ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 sources are MIT licensed.
+For a manual install, run `safedpi.exe --install [options]` as administrator.
+
+**Build:** run `build.cmd` (MSVC). For the MSI, run `installeruild_msi.cmd` (WiX 5). Bundled [ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 sources are MIT licensed.
 
 Use at your own risk and in line with your local laws.
