@@ -2,7 +2,7 @@
 rem Build bin\SafeDPI-<version>.msi and bin\SafeDPI-Setup-<version>.exe with WiX 5
 rem   dotnet tool install --global wix --version 5.0.2
 setlocal
-set VERSION=1.0.1
+set VERSION=1.0.2
 set DOMAINS=discord.com,discord.gg,discordapp.com,discordapp.net,discord.media,discord.co,discordcdn.com,discord.new,dis.gd,discordstatus.com
 set NDIS_TAG=v3.6.2
 set NDIS_MSI=Windows.Packet.Filter.3.6.2.1.x64.msi

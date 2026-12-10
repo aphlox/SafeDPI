@@ -44,7 +44,7 @@
       <Component Id="TrayExe" Bitness="always64">
         <File Id="SafeDpiTrayExe" Source="..\bin\safedpi-tray.exe" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run"
-                       Name="SafeDPI Tray" Type="string" Value="&quot;[INSTALLFOLDER]safedpi-tray.exe&quot;" />
+                       Name="SafeDPI Tray" Type="string" Value="&quot;[INSTALLFOLDER]safedpi-tray.exe&quot; --autostart" />
         <Shortcut Id="TrayShortcut" Directory="ProgramMenuFolder" Name="SafeDPI"
                   Description="SafeDPI'yi aç / kapat" Target="[INSTALLFOLDER]safedpi-tray.exe"
                   WorkingDirectory="INSTALLFOLDER" Icon="safedpi.ico" />
