@@ -25,7 +25,7 @@ GoodbyeDPI ve zapret'in kullandığı **WinDivert** sürücüsü bu listede (kod
 2. [Releases](../../releases) sayfasından **`SafeDPI-Setup-x.y.z.exe`** dosyasını indirip çalıştırın. Kurulum şunları yapar:
    - **WinpkFilter sürücüsü** kurulu değilse, resmi sürümünü [wiresock/ndisapi](https://github.com/wiresock/ndisapi/releases) GitHub sayfasından indirip kurar. Sürücü kurulum dosyasına gömülü değildir, çünkü ücretsiz lisansı yeniden dağıtıma izin vermiyor. Bu yüzden kurulum sırasında internet gerekir. SafeDPI kaldırılsa da sürücü yerinde kalır.
    - **SafeDPI** Windows hizmetini kurar ve başlatır. Hizmet açılışta otomatik başlar ve Discord alan adlarıyla çalışır.
-   - **Sistem tepsisine (tray) simge** ekler. Simge her oturum açılışında başlar. Yeşil açık, gri kapalı demektir. Sağ tık menüsünden ya da çift tıkla, UAC sormadan açılıp kapatılabilir.
+   - **Sistem tepsisine (tray) simge** ekler. Simge her oturum açılışında başlar. Yeşil açık, gri kapalı demektir. Sağ tık menüsünden ya da çift tıkla, UAC sormadan açılıp kapatılabilir. Kapatmak geçicidir: her oturum açılışında SafeDPI yeniden açılır (Hızlı Başlatma açıkken bile).
    - Kayıt dosyası: `C:\ProgramData\SafeDPI\safedpi.log`.
 
 Kaldırmak için: Ayarlar → Uygulamalar → SafeDPI.

@@ -153,10 +153,31 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcW(h, msg, wp, lp);
 }
 
-int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int)
+// At logon (--autostart from the Run key): turn SafeDPI back on if it is set to start automatically
+// but is stopped. With Fast Startup, "Shut down" hibernates the kernel and services, so a service
+// that was switched off before shutdown would otherwise stay off after the PC is turned on again.
+// No UAC prompt here: the service DACL lets interactive users start it; if not, leave it.
+static void autostart_service()
+{
+    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+    SC_HANDLE s = scm ? OpenServiceW(scm, SVC, SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS | SERVICE_START) : nullptr;
+    if (s) {
+        BYTE buf[8192]; DWORD need = 0;
+        auto* cfg = reinterpret_cast<QUERY_SERVICE_CONFIGW*>(buf);
+        SERVICE_STATUS ss{};
+        if (QueryServiceConfigW(s, cfg, sizeof buf, &need) && cfg->dwStartType == SERVICE_AUTO_START &&
+            QueryServiceStatus(s, &ss) && ss.dwCurrentState == SERVICE_STOPPED)
+            StartServiceW(s, 0, nullptr);
+        CloseServiceHandle(s);
+    }
+    if (scm) CloseServiceHandle(scm);
+}
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdline, int)
 {
     HANDLE mtx = CreateMutexW(nullptr, TRUE, L"Local\\SafeDPI_Tray");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+    if (cmdline && wcsstr(cmdline, L"--autostart")) autostart_service();
 
     g_icons[0] = make_dot_icon(RGB(140, 140, 140));
     g_icons[1] = make_dot_icon(RGB(40, 190, 70));
