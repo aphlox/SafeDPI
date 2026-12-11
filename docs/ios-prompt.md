@@ -1,10 +1,10 @@
 # SafeDPI iOS: Claude için başlangıç promptu
 
-Mac'te `git clone https://github.com/aphlox/SafeDPI` ile depoyu indirin. Ardından depo klasöründe Claude Code'u açın ve aşağıdaki çizginin altındaki metnin tamamını yapıştırın.
+Mac'te boş bir `SafeDPI-iOS` klasörü oluşturun. Klasörde Claude Code'u açın ve aşağıdaki çizginin altındaki metnin tamamını yapıştırın. iOS sürümü ayrı bir git deposu olacak.
 
 ---
 
-Bu depoda Windows için yazılmış **SafeDPI** var (`safedpi.cpp`, `README.md`). SafeDPI, Türkiye'deki DPI engelini yalnızca Discord için aşan, GoodbyeDPI benzeri bir araç. Aynı işi yapan bir **iOS uygulaması** yazmanı istiyorum. Uygulama `ios/` klasörüne, Swift ile yazılacak. Önce `safedpi.cpp` ve `README.md` dosyalarını oku, mantığı oradan al.
+Windows için yazılmış **SafeDPI** şu adreste: https://github.com/aphlox/SafeDPI (`safedpi.cpp`, `README.md`). SafeDPI, Türkiye'deki DPI engelini yalnızca Discord için aşan, GoodbyeDPI benzeri bir araç. Aynı işi yapan bir **iOS uygulaması** yazmanı istiyorum. Uygulama Swift ile, **bu klasörde ayrı bir git deposu** olarak yazılacak; adı `SafeDPI-iOS`. Kod Windows sürümüyle paylaşılmayacak, gereken parçaları Swift'te yeniden yaz: SNI ayrıştırma, alan adı eşleştirme, DNS cevabı ayrıştırma. Önce Windows deposunu salt okunur başvuru olarak `../SafeDPI-windows-ref` klasörüne klonla, `safedpi.cpp` ve `README.md` dosyalarını oku, mantığı oradan al. Bu klasörü yeni depoya ekleme. Bu klasörde `git init` yap. İlk çalışan sürümden sonra bana sorarak GitHub'da `aphlox/SafeDPI-iOS` deposunu oluştur ve gönder. Lisans: MIT.
 
 ## Engelin nasıl çalıştığı (Windows'ta ölçüldü)
 1. **DNS zehirleme:** Türk Telekom DNS'i `discord.com` için sahte bir adres döndürüyor: `195.175.254.2`. Doğru cevabı almak için DNS sorgularını standart dışı porttaki bir sunucuya gönderiyoruz: **77.88.8.8:1253** (Yandex, UDP). DoH da kullanılabilir.
@@ -27,7 +27,7 @@ Bu depoda Windows için yazılmış **SafeDPI** var (`safedpi.cpp`, `README.md`)
 - Pil dostu olsun: yalnızca Discord trafiği işlensin, gereksiz kopyalama ve zamanlayıcı olmasın.
 - Hiçbir veri uzak bir sunucuya gönderilmesin. 77.88.8.8 DNS sorguları dışında uygulamanın kendi ağ trafiği olmasın.
 - Arayüz metinleri Türkçe olsun.
-- `ios/README.md`: derleme, imzalama, telefona kurma, TestFlight ile dağıtma. iPhone'da aynı anda yalnızca bir VPN çalışabildiği için Tailscale ile birlikte kullanılamayacağını da yaz.
+- `README.md`: derleme, imzalama, telefona kurma, TestFlight ile dağıtma. iPhone'da aynı anda yalnızca bir VPN çalışabildiği için Tailscale ile birlikte kullanılamayacağını da yaz.
 - Önce derlenen, en küçük çalışan sürümü çıkar: yalnızca DNS ile bölme. Sonra test edip iyileştir.
 
 ## Test
