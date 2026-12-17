@@ -1,63 +1,88 @@
 # SafeDPI
 
+Windows için DPI aşma aracı. Discord gibi engellenen sitelere erişimi açar, PS Remote Play 9.x ile birlikte çalışır. VPN ya da proxy değildir: oyun trafiğinize dokunmaz.
+
+**[⬇ Son sürümü indir](https://github.com/aphlox/SafeDPI/releases/latest)** · Windows 10/11, 64 bit
+
 **[Türkçe](#türkçe) | [English](#english)**
 
 ---
 
 ## Türkçe
 
-SafeDPI, Windows için bir DPI aşma aracıdır. **WinDivert yerine [WinpkFilter (ndisrd)](https://github.com/wiresock/ndisapi) sürücüsünü** kullanır.
-
-### Neden?
-PS Remote Play 9.x (Windows) bir koruma katmanıyla geliyor. Bu katman bilgisayarda yasaklı bir sürücü ya da program görürse uygulamayı bilerek kapatıyor. Belirti: açıldıktan birkaç saniye sonra çökme ve `%TEMP%\RemotePlayCrashInfo_*.txt` dosyasında `0xE06709xx` kodu.
-
-Benzer araçların çoğunun kullandığı **WinDivert** sürücüsü bu listede (kod `0xE0670929`). Hizmeti durdurmak yetmiyor, çünkü sürücü bellekte yüklü kalıyor. WinpkFilter ise listede değil. Bu yüzden SafeDPI açıkken Discord da Remote Play 9.x de çalışıyor.
-
-### Ne yapar
-- **TLS ClientHello (TCP 443):** Bağlantının ilk veri paketini 2. bayttan ikiye böler ve parçaları ters sırada gönderir.
-- **DNS (UDP 53):** Sorguları yakalayıp Cloudflare `1.1.1.1` sunucusuna şifreli (DoH) gönderir, böylece sağlayıcı cevabı değiştiremez. Şifreli DNS cevap vermezse ya da 0,7 saniyeyi aşarsa sorgu yedek olarak Yandex `77.88.8.8:1253` sunucusuna gider.
-- **`--domains`:** Yalnızca listedeki alan adlarına dokunur. Site adı (SNI) ilk pakette görünmüyorsa, örneğin büyük post-quantum ClientHello'larda, sunucu IP'si bu alan adlarının DNS cevaplarından öğrenilir. Liste verilmezse bütün HTTPS bağlantılarına uygulanır.
-- **Diğer her şey:** Oyunlar, UDP ve diğer portlar sürücünün çekirdekteki filtresinden doğrudan geçer, programa hiç uğramaz. Trafik başka bir sunucuya yönlendirilmez.
-- **İsteğe bağlı sahte ClientHello:** `--fake ttl` (düşük TTL, otomatik hesaplanır) ya da `--fake badseq`.
-
 ### Kurulum
-1. Başka bir DPI aşma aracı varsa **durdurun ve otomatik başlamasını kapatın**. WinDivert yüklüyken Remote Play kapanır, ayrıca ikisi aynı anda çalışmamalı.
-2. [Releases](../../releases) sayfasından **`SafeDPI-x.y.z.msi`** dosyasını indirip çalıştırın. Başka bir şey kurmanız gerekmez (Windows 10/11, 64 bit). Kurulum şunları yapar:
-   - **WinpkFilter sürücüsü** yoksa kurar. Sürücü MSI'nin içindedir, internet gerekmez.
-   - **SafeDPI** Windows hizmetini kurar ve başlatır. Hizmet açılışta otomatik başlar ve Discord alan adlarıyla çalışır.
-   - **Sistem tepsisine (tray) simge** ekler. Simge her oturum açılışında başlar. Yeşil açık, gri kapalı demektir. Sağ tık menüsünden ya da çift tıkla, UAC sormadan açılıp kapatılabilir. Kapatmak geçicidir: her oturum açılışında SafeDPI yeniden açılır (Hızlı Başlatma açıkken bile).
-   - Kayıt dosyası: `C:\ProgramData\SafeDPI\safedpi.log`.
+1. Başka bir DPI aşma aracı kullanıyorsanız durdurun ve otomatik başlamasını kapatın. İkisi aynı anda çalışmamalı.
+2. [Son sürümden](https://github.com/aphlox/SafeDPI/releases/latest) **`SafeDPI-x.y.z.msi`** dosyasını indirip çalıştırın.
 
-Kaldırmak için: Ayarlar → Uygulamalar → SafeDPI. Sürücüyü SafeDPI kurduysa o da kaldırılır; daha önce ayrıca kurulmuşsa yerinde kalır.
+Hepsi bu kadar. Gereken ağ sürücüsü dosyanın içindedir, ayrıca bir şey kurmanız gerekmez. SafeDPI hemen çalışmaya başlar ve bilgisayarla birlikte açılır. Dosya imzalı olmadığı için Windows SmartScreen uyarı gösterebilir.
 
-1.0.1 veya 1.0.2'yi `SafeDPI-Setup.exe` ile kurduysanız önce onu kaldırın, sonra yeni MSI'yi kurun.
+**Kaldırmak için:** Ayarlar → Uygulamalar → SafeDPI. Sürücüyü SafeDPI kurduysa o da kaldırılır.
 
-**Elle kurulum (MSI olmadan):** [WinpkFilter'ı](https://github.com/wiresock/ndisapi/releases) ayrıca kurun, sonra yönetici olarak `safedpi.exe --install --domains discord.com,discord.gg,... --log C:\ProgramData\SafeDPI\safedpi.log`. Kaldırmak için `safedpi.exe --uninstall`.
+### Kullanım
+Saatin yanındaki simge SafeDPI'nin durumunu gösterir: **yeşil açık, gri kapalı**.
 
-### Ayarlar (tray menüsü)
-Simgeye sağ tıklayın → **Ayarlar**. Seçim hemen uygulanır: SafeDPI bir iki saniyeliğine yeniden başlar, UAC sormaz.
+- **Açıp kapatmak:** Simgeye çift tıklayın ya da sağ tık menüsünü kullanın. Yönetici onayı istemez.
+- **Kapatmak geçicidir:** Oturumu bir sonraki açışınızda SafeDPI yeniden açılır.
+- **Simgeyi kapatmak** SafeDPI'yi kapatmaz, yalnızca simgeyi gizler.
+
+### Ayarlar
+Simgeye sağ tıklayın → **Ayarlar**. Değişiklik hemen uygulanır. Emin değilseniz varsayılanları değiştirmeyin; **Varsayılanlara dön** hepsini geri alır.
 
 | Ayar | Seçenekler |
 |---|---|
-| Kapsam | yalnızca Discord (varsayılan), tüm HTTPS siteleri |
-| DNS yönlendirme | Cloudflare `1.1.1.1` şifreli, yedeği Yandex (varsayılan), Yandex `77.88.8.8:1253`, OpenDNS `208.67.222.222:443`, kapalı |
-| Bölme konumu | 1, 2 (varsayılan), 3, 5. bayt |
-| Sahte ClientHello | kapalı (varsayılan), düşük TTL, hatalı sıra numarası |
-| Parçaları ters sırada gönder | açık (varsayılan) |
-| HTTP (port 80) isteklerini de böl | kapalı (varsayılan) |
-| Ayrıntılı kayıt | kapalı (varsayılan) |
-| Güncellemeleri günde bir denetle | açık (varsayılan) |
+| Kapsam | **yalnızca Discord**, tüm HTTPS siteleri |
+| DNS yönlendirme | **Cloudflare `1.1.1.1`, şifreli**; Yandex `77.88.8.8:1253`; OpenDNS `208.67.222.222:443`; kapalı |
+| Bölme konumu | 1, **2**, 3, 5. bayt |
+| Sahte ClientHello | **kapalı**, düşük TTL, hatalı sıra numarası |
+| Parçaları ters sırada gönder | **açık** |
+| HTTP (port 80) isteklerini de böl | **kapalı** |
+| Ayrıntılı kayıt | **kapalı** |
+| Güncellemeleri günde bir denetle | **açık** |
 
-**Kapsam yalnızca bağlantı bölmeyi sınırlar.** DNS yönlendirme açıkken bütün sitelerin DNS sorguları seçilen sunucuya gider. İstemiyorsanız DNS yönlendirmeyi kapatın.
-
-Ayarlar `C:\ProgramData\SafeDPI\config.ini` dosyasında durur ve hizmetin komut satırındaki değerlerin önüne geçer. Hizmet yalnızca bu tablodaki değerleri kabul eder. Başka bir DNS sunucusu ya da alan adı listesi için aşağıdaki komut satırı seçeneklerini kullanın.
+Kalın yazılanlar varsayılandır. **Kapsam yalnızca bağlantı bölmeyi sınırlar:** DNS yönlendirme açıkken bütün sitelerin DNS sorguları seçilen sunucuya gider.
 
 ### Güncelleme
-Tray, yeni sürüm olup olmadığına günde bir GitHub'dan bakar ve varsa bir kez bildirir. Kurmak için menüden **… sürümüne güncelle** deyip UAC'yi onaylamanız yeterli. Dosya indirilir, GitHub'ın verdiği SHA256 özetiyle karşılaştırılır ve kurulur; ayarlar korunur. Siz istemeden hiçbir şey kurulmaz. Hemen bakmak için **Güncellemeleri denetle** seçeneğini kullanın. Denetim GitHub'a yapılan sıradan bir web isteğidir, başka veri gönderilmez.
+SafeDPI günde bir yeni sürüm olup olmadığına bakar ve varsa bir kez bildirir. Kurmak için menüden **… sürümüne güncelle** deyip yönetici onayını verin. İndirilen dosya GitHub'ın verdiği SHA256 özetiyle doğrulanır, ayarlarınız korunur. Siz istemeden hiçbir şey kurulmaz.
 
-1.3.0'dan eski sürümlerde bu özellik yoktur, 1.3.0'ı bir kez elle kurun.
+1.3.0'dan eski bir sürüm kullanıyorsanız son MSI'yi bir kez elle indirip kurun. 1.0.x'i `SafeDPI-Setup.exe` ile kurduysanız önce onu kaldırın.
 
-### Komut satırı seçenekleri
+### Sık sorulanlar
+
+**SafeDPI kapalıyken site tarayıcıda yine açılıyor, neden?**
+Chrome ve Brave gibi tarayıcılar kendi şifreli DNS'leriyle engeli bazen kendileri aşabiliyor. SafeDPI'nin çalıştığını PowerShell'de şu komutla deneyin. Engelli bir hatta açıkken `200`, kapalıyken `000` görmelisiniz:
+
+```powershell
+curl.exe -s -o NUL -w "%{http_code}\n" -m 10 https://discord.com/api/v9/gateway
+```
+
+**SafeDPI'yi sonradan açtım, Discord "Starting..." ekranında bekliyor.**
+Yaklaşık bir dakika bekleyin ya da Discord'u tamamen kapatıp yeniden açın.
+
+**Oyunlarda gecikme yapar mı?**
+Oyun trafiği başka bir sunucuya yönlendirilmez ve SafeDPI'ye uğramaz. Yalnızca DNS sorguları yönlendirilir. DNS sunucusu değişince bazı siteler daha uzak bir sunucudan açılabilir; yavaşlık fark ederseniz DNS ayarını değiştirip deneyin.
+
+**Çalışmıyorsa ne yapmalıyım?**
+Önce kapsamı ve DNS ayarını denetleyin, sonra bölme konumunu ya da sahte ClientHello seçeneğini değiştirip deneyin. Menüdeki **Kayıt dosyasını aç** nedeni gösterebilir (`C:\ProgramData\SafeDPI\safedpi.log`).
+
+### PS Remote Play ile neden çalışıyor?
+PS Remote Play 9.x, bilgisayarda yasaklı bir sürücü görürse kendini kapatır. Belirti: açıldıktan birkaç saniye sonra çökme ve `%TEMP%\RemotePlayCrashInfo_*.txt` dosyasında `0xE06709xx` kodu. Benzer araçların çoğunun kullandığı **WinDivert** sürücüsü bu listededir (`0xE0670929`). SafeDPI onun yerine listede olmayan [WinpkFilter](https://github.com/wiresock/ndisapi) sürücüsünü kullanır.
+
+### Nasıl çalışır
+- **TLS (TCP 443):** Bağlantının ilk paketini (ClientHello) 2. bayttan böler ve parçaları ters sırada gönderir. Böylece engelleme sistemi site adını okuyamaz.
+- **DNS (UDP 53):** Sorguları `1.1.1.1` sunucusuna şifreli (DoH) gönderir, sağlayıcı cevabı değiştiremez. 0,7 saniyede cevap gelmezse sorgu yedek olarak Yandex'e gider.
+- **Alan adı seçimi:** Site adı ilk pakette görünmüyorsa sunucu, DNS cevaplarından öğrenilen IP adresiyle tanınır.
+- **Diğer her şey** sürücünün çekirdekteki filtresinden doğrudan geçer.
+
+### Bilinmesi gerekenler
+- Yalnızca IPv4 işlenir, IPv6 trafiği olduğu gibi geçer.
+- Banka, anti-cheat ve benzeri koruma yazılımları yüklü sürücüleri denetleyebilir. WinpkFilter'ın ileride bir listeye eklenmeyeceğinin garantisi yoktur.
+- Sorumluluk kullanıcıdadır. Bulunduğunuz yerin yasalarına uyun.
+
+<details>
+<summary><b>İleri düzey: komut satırı ve elle kurulum</b></summary>
+
+Konsolda denemek için yönetici olarak `safedpi.exe -v --domains discord.com` çalıştırın, Ctrl+C ile durdurun. Önce tray menüsünden SafeDPI'yi kapatın.
+
 | Seçenek | Açıklama |
 |---|---|
 | `--split N` | bölme konumu, bayt (varsayılan 2, 0 = bölme yok) |
@@ -67,50 +92,70 @@ Tray, yeni sürüm olup olmadığına günde bir GitHub'dan bakar ve varsa bir k
 | `--http` | port 80 HTTP isteklerini de böl |
 | `--no-dns` | DNS yönlendirme kapalı |
 | `--dns IP:PORT` | şifreli 1.1.1.1 yerine bu düz DNS sunucusu (ör. 77.88.8.8:1253) |
-| `--domains a,b,c` | yalnızca bu alan adları |
+| `--domains a,b,c` | yalnızca bu alan adları (verilmezse bütün HTTPS) |
 | `--log DOSYA` | kayıt dosyası |
 | `-v` | her değiştirilen paketi kaydet |
-| `--install` / `--uninstall` | hizmet kur / kaldır |
+| `--install` / `--uninstall` | hizmeti kur / kaldır |
 | `--stop` | konsolda çalışan örneği düzgünce durdur |
 
-Konsolda denemek için yönetici olarak `safedpi.exe -v --domains ...` komutunu çalıştırın, Ctrl+C ile durdurun.
+**MSI olmadan kurulum:** [WinpkFilter'ı](https://github.com/wiresock/ndisapi/releases) ayrıca kurun, sonra yönetici olarak `safedpi.exe --install --domains discord.com,discord.gg,... --log C:\ProgramData\SafeDPI\safedpi.log` çalıştırın.
 
-### Derleme
-- Sürüm numarası `VERSION` dosyasındadır. Yayımlarken etiket `vX.Y.Z`, dosya adı `SafeDPI-X.Y.Z.msi` olmalıdır; uygulama içi güncelleme bunlara bakar.
-- **Programlar:** Visual Studio 2022/2026 C++ araçlarıyla `build.cmd` dosyasını çalıştırın. Çıktılar `bin\safedpi.exe` (hizmet) ve `bin\safedpi-tray.exe` (tray simgesi) olur.
-- **MSI:** `installer\build_msi.cmd` dosyasını çalıştırın. WiX 5 gerekir: `dotnet tool install --global wix --version 5.0.2`. Çıktı `bin\SafeDPI-x.y.z.msi` olur.
-- `ndis\` klasörü [wiresock/ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 kaynaklarıdır (MIT, `ndis\LICENSE`) ve programın içine statik olarak derlenir.
-- WinpkFilter sürücüsü (`ndisrd`) NT KERNEL'e aittir ve SafeDPI'nin MIT lisansı kapsamında **değildir**; [kendi lisansı](https://www.ntkernel.com/windows-packet-filter/licensing/) geçerlidir. Bu depoda yer almaz, MSI derlenirken resmi paketten değiştirilmeden alınır.
+Tray ayarları `C:\ProgramData\SafeDPI\config.ini` dosyasında durur ve hizmetin komut satırı değerlerinin önüne geçer. Hizmet bu dosyadan yalnızca ayarlar tablosundaki değerleri kabul eder.
+</details>
 
-### Notlar
-- Koruma yazılımları (banka, anti-cheat, Sony'nin koruması) yüklü sürücüleri listeleyebilir. WinpkFilter bugün listelerde değil, ama ileride eklenmeyeceğinin garantisi yok.
-- Yalnızca IPv4 işlenir, IPv6 trafiği olduğu gibi geçer.
-- Sorumluluk kullanıcıdadır. Bulunduğunuz yerin yasalarına uyun.
+<details>
+<summary><b>Geliştiriciler: derleme ve yayımlama</b></summary>
+
+- **Programlar:** Visual Studio 2022/2026 C++ araçlarıyla `build.cmd`. Çıktılar `bin\safedpi.exe` (hizmet) ve `bin\safedpi-tray.exe` (simge).
+- **MSI:** `installer\build_msi.cmd`. WiX 5 gerekir: `dotnet tool install --global wix --version 5.0.2`. Çıktı `bin\SafeDPI-x.y.z.msi`.
+- **Yayımlama:** Sürüm numarası `VERSION` dosyasındadır. Etiket `vX.Y.Z`, dosya adı `SafeDPI-X.Y.Z.msi` olmalıdır; uygulama içi güncelleme bunlara bakar.
+</details>
+
+### Lisans
+SafeDPI MIT lisanslıdır. `ndis\` klasörü [wiresock/ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 kaynaklarıdır (MIT, `ndis\LICENSE`). MSI'nin içindeki WinpkFilter sürücüsü (`ndisrd`) NT KERNEL'e aittir ve MIT kapsamında **değildir**; [kendi lisansı](https://www.ntkernel.com/windows-packet-filter/licensing/) geçerlidir. Sürücü bu depoda yer almaz, MSI derlenirken resmi paketten değiştirilmeden alınır.
 
 ---
 
 ## English
 
-SafeDPI is a DPI bypass for Windows that uses the **WinpkFilter (ndisrd) driver instead of WinDivert**.
+SafeDPI is a DPI bypass for Windows. It restores access to blocked sites such as Discord and works alongside PS Remote Play 9.x. It is not a VPN or proxy and does not touch game traffic.
 
-**Why:** PS Remote Play 9.x for Windows ships a protector that deliberately kills the app when it sees a blacklisted driver or tool. **WinDivert**, which most similar tools use, is on that list (crash code `0xE0670929` in `%TEMP%\RemotePlayCrashInfo_*.txt`), and stopping the service is not enough because the driver stays loaded. WinpkFilter is not on the list, so SafeDPI and Remote Play 9.x can run side by side.
-
-**What it does:**
-- Splits the first TLS ClientHello segment at byte 2 and sends the pieces in reverse order.
-- Answers DNS queries over encrypted DNS (DoH) from Cloudflare `1.1.1.1`. If that fails or takes longer than 0.7 s, the query goes to Yandex `77.88.8.8:1253` instead.
-- With `--domains` it only touches the listed domains. When the SNI is not in the first segment, it matches on server IPs learned from DNS answers for those domains.
-- Everything else is passed in the kernel by a static filter and never reaches user mode.
-
-**Install:**
+### Install
 1. Stop and disable any other DPI bypass tool.
-2. Run `SafeDPI-x.y.z.msi` from Releases (Windows 10/11 x64). It installs the WinpkFilter driver if it is missing, the auto-start service, and a tray icon (green = on, grey = off) that turns it on and off without a UAC prompt. If you installed 1.0.1 or 1.0.2 with `SafeDPI-Setup.exe`, uninstall that first.
+2. Download **`SafeDPI-x.y.z.msi`** from the [latest release](https://github.com/aphlox/SafeDPI/releases/latest) and run it (Windows 10/11 x64).
 
-**Settings:** right-click the tray icon → *Ayarlar* to change scope, DNS, split position, fake ClientHello, order, HTTP and verbose logging. They apply at once without UAC. Scope limits only the ClientHello split; while DNS redirect is on, DNS queries for all sites go to the chosen server. The service accepts only this fixed set of values from `%ProgramData%\SafeDPI\config.ini`.
+The network driver is included. SafeDPI starts right away and with Windows. The file is not code-signed, so SmartScreen may show a warning. Uninstall from Settings → Apps; the driver is removed too if SafeDPI installed it.
 
-**Updates (1.3.0+):** the tray checks GitHub once a day (can be turned off) and shows one notification per new version. Choosing *… sürümüne güncelle* downloads the MSI, checks its SHA256 against GitHub's value and installs it after one UAC prompt. Nothing is installed unless you ask for it.
+### Use
+The tray icon is green when SafeDPI is on and grey when it is off. Double-click it to switch, no UAC prompt. Turning it off lasts until the next sign-in. The menu is in Turkish:
 
-For a manual install, install WinpkFilter yourself and run `safedpi.exe --install [options]` as administrator.
+| Menu (*Ayarlar* = Settings) | Options, default in bold |
+|---|---|
+| *Kapsam* (scope) | **Discord only**, all HTTPS sites |
+| *DNS yönlendirme* (DNS redirect) | **Cloudflare `1.1.1.1`, encrypted**; Yandex; OpenDNS; off |
+| *Bölme konumu* (split position) | byte 1, **2**, 3, 5 |
+| *Sahte ClientHello* (fake ClientHello) | **off**, low TTL, bad sequence number |
+| *Parçaları ters sırada gönder* (reverse order) | **on** |
+| *HTTP (port 80) isteklerini de böl* (split HTTP too) | **off** |
+| *Ayrıntılı kayıt* (verbose log) | **off** |
+| *Güncellemeleri günde bir denetle* (daily update check) | **on** |
 
-**Build:** run `build.cmd` (MSVC). For the MSI, run `installer\build_msi.cmd` (WiX 5). Bundled [ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 sources are MIT licensed. The WinpkFilter driver inside the MSI belongs to NT KERNEL and is covered by [its own license](https://www.ntkernel.com/windows-packet-filter/licensing/), not by SafeDPI's MIT license.
+Scope limits only the ClientHello split. While DNS redirect is on, DNS queries for all sites go to the chosen server.
+
+### Updates
+SafeDPI checks GitHub once a day and shows one notification per new version. *… sürümüne güncelle* downloads the MSI, checks its SHA256 and installs it after one UAC prompt. Nothing is installed unless you ask. Versions before 1.3.0 need one manual install; if you used `SafeDPI-Setup.exe` (1.0.x), uninstall that first.
+
+### Good to know
+- **Sites may open in a browser even with SafeDPI off.** Chrome and Brave use their own encrypted DNS and can sometimes get past the block themselves. Test with `curl.exe` instead, as shown in the Turkish section.
+- **Why it works with PS Remote Play 9.x:** Remote Play closes itself when it finds a blacklisted driver. **WinDivert**, which most similar tools use, is on that list (`0xE0670929`). SafeDPI uses [WinpkFilter](https://github.com/wiresock/ndisapi), which is not.
+- Only IPv4 is handled. Protection software may start to object to WinpkFilter in the future.
+
+### How it works
+- Splits the first TLS ClientHello segment at byte 2 and sends the pieces in reverse order.
+- Answers DNS queries over DoH from `1.1.1.1`. Without an answer in 0.7 s, the query goes to Yandex `77.88.8.8:1253`.
+- Passes everything else through a filter in the kernel.
+
+### Build and licence
+Run `build.cmd` (MSVC), then `installer\build_msi.cmd` (WiX 5) for the MSI. SafeDPI and the bundled [ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 sources are MIT licensed. The WinpkFilter driver inside the MSI belongs to NT KERNEL and is covered by [its own licence](https://www.ntkernel.com/windows-packet-filter/licensing/).
 
 Use at your own risk and in line with your local laws.
