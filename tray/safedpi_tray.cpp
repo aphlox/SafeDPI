@@ -2,12 +2,14 @@
 // Green = on, grey = off, yellow = starting/stopping, red = service not installed.
 // The installer grants interactive users start/stop rights on the service,
 // so no UAC prompt is needed; if that right is missing it falls back to an elevated sc.exe.
+// "Ayarlar" writes fixed choices to %ProgramData%\SafeDPI\config.ini and restarts the service.
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 #include <shellapi.h>
 #include <cstdio>
+#include <string>
 
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -16,7 +18,33 @@
 
 static const wchar_t* SVC = L"SafeDPI";
 static const UINT WM_TRAY = WM_APP + 1;
-enum { ID_ON = 100, ID_OFF, ID_LOG, ID_EXIT };
+static const UINT WM_APPLIED = WM_APP + 2;
+enum { ID_ON = 100, ID_OFF, ID_LOG, ID_EXIT, ID_DEFAULTS, ID_SETTING = 200 };
+
+// One menu entry = one fixed value. The service accepts only these values (load_tray_settings in safedpi.cpp).
+struct Choice { const wchar_t *key, *value, *label; };
+static const Choice CHOICES[] = {
+    { L"scope", L"discord", L"Yalnızca Discord (önerilen)" },
+    { L"scope", L"all",     L"Tüm HTTPS siteleri" },
+    { L"dns",   L"yandex",  L"Yandex 77.88.8.8:1253 (varsayılan)" },
+    { L"dns",   L"opendns", L"OpenDNS 208.67.222.222:443" },
+    { L"dns",   L"off",     L"Kapalı" },
+    { L"split", L"1",       L"1. bayt" },
+    { L"split", L"2",       L"2. bayt (varsayılan)" },
+    { L"split", L"3",       L"3. bayt" },
+    { L"split", L"5",       L"5. bayt" },
+    { L"fake",  L"none",    L"Kapalı (varsayılan)" },
+    { L"fake",  L"ttl",     L"Düşük TTL (otomatik)" },
+    { L"fake",  L"badseq",  L"Hatalı sıra numarası" },
+};
+struct Toggle { const wchar_t *key, *label; bool def; };
+static const Toggle TOGGLES[] = {
+    { L"reverse", L"Parçaları ters sırada gönder", true },
+    { L"http",    L"HTTP (port 80) isteklerini de böl", false },
+    { L"verbose", L"Ayrıntılı kayıt", false },
+};
+static const int N_CHOICES = sizeof CHOICES / sizeof *CHOICES, N_TOGGLES = sizeof TOGGLES / sizeof *TOGGLES;
+static volatile LONG g_applying = 0;
 
 static HWND g_hwnd;
 static NOTIFYICONDATAW g_nid;
@@ -78,7 +106,7 @@ static void update_icon(bool force = false)
     g_nid.hIcon = g_icons[idx];
     g_nid.uFlags = NIF_ICON | NIF_TIP;
     wcsncpy_s(g_nid.szTip, tip, _TRUNCATE);
-    if (prev != 0xffffffff && (st == SERVICE_RUNNING || st == SERVICE_STOPPED) && prev != st) {
+    if (!g_applying && prev != 0xffffffff && (st == SERVICE_RUNNING || st == SERVICE_STOPPED) && prev != st) {
         g_nid.uFlags |= NIF_INFO;
         wcsncpy_s(g_nid.szInfoTitle, L"SafeDPI", _TRUNCATE);
         wcsncpy_s(g_nid.szInfo, st == SERVICE_RUNNING ? L"Açıldı" : L"Kapatıldı", _TRUNCATE);
@@ -108,6 +136,114 @@ static void open_log()
     ShellExecuteW(nullptr, L"open", L"C:\\ProgramData\\SafeDPI\\safedpi.log", nullptr, nullptr, SW_SHOWNORMAL);
 }
 
+static std::wstring data_file(const wchar_t* name)
+{
+    wchar_t dir[MAX_PATH];
+    DWORD n = GetEnvironmentVariableW(L"ProgramData", dir, MAX_PATH);
+    return std::wstring(n && n < MAX_PATH ? dir : L"C:\\ProgramData") + L"\\SafeDPI\\" + name;
+}
+
+static std::wstring get_setting(const wchar_t* key)
+{
+    wchar_t v[32];
+    GetPrivateProfileStringW(L"SafeDPI", key, L"", v, 32, data_file(L"config.ini").c_str());
+    if (*v) return v;
+    if (!wcscmp(key, L"scope")) return L"discord";
+    if (!wcscmp(key, L"dns"))   return L"yandex";
+    if (!wcscmp(key, L"split")) return L"2";
+    if (!wcscmp(key, L"fake"))  return L"none";
+    for (auto& t : TOGGLES) if (!wcscmp(key, t.key)) return t.def ? L"1" : L"0";
+    return L"";
+}
+
+// restart the service so it reads config.ini again (worker thread: the menu must not freeze)
+static DWORD WINAPI restart_thread(LPVOID)
+{
+    bool ok = false;
+    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+    SC_HANDLE s = scm ? OpenServiceW(scm, SVC, SERVICE_START | SERVICE_STOP | SERVICE_QUERY_STATUS) : nullptr;
+    if (s) {
+        SERVICE_STATUS ss{};
+        ControlService(s, SERVICE_CONTROL_STOP, &ss);
+        for (int i = 0; i < 100 && QueryServiceStatus(s, &ss) && ss.dwCurrentState != SERVICE_STOPPED; i++) Sleep(100);
+        if (ss.dwCurrentState == SERVICE_STOPPED && StartServiceW(s, 0, nullptr)) {
+            // it reports "running" before the driver is attached, so check that it stays up
+            Sleep(1000);
+            ok = QueryServiceStatus(s, &ss) && ss.dwCurrentState == SERVICE_RUNNING;
+        }
+        CloseServiceHandle(s);
+    }
+    if (scm) CloseServiceHandle(scm);
+    PostMessageW(g_hwnd, WM_APPLIED, ok, 0);
+    return 0;
+}
+
+static void balloon(const wchar_t* text, bool error)
+{
+    g_nid.uFlags = NIF_INFO;
+    wcsncpy_s(g_nid.szInfoTitle, L"SafeDPI", _TRUNCATE);
+    wcsncpy_s(g_nid.szInfo, text, _TRUNCATE);
+    g_nid.dwInfoFlags = (error ? NIIF_ERROR : NIIF_NONE) | NIIF_NOSOUND;
+    Shell_NotifyIconW(NIM_MODIFY, &g_nid);
+}
+
+static void apply_settings()
+{
+    if (query_state() != SERVICE_RUNNING) { balloon(L"Ayar kaydedildi. SafeDPI açılınca uygulanacak.", false); return; }
+    InterlockedExchange(&g_applying, 1);
+    HANDLE t = CreateThread(nullptr, 0, restart_thread, nullptr, 0, nullptr);
+    if (t) CloseHandle(t); else InterlockedExchange(&g_applying, 0);
+}
+
+// value = nullptr and key = nullptr: back to defaults
+static void change_setting(const wchar_t* key, const wchar_t* value)
+{
+    if (g_applying) return;
+    if (!WritePrivateProfileStringW(L"SafeDPI", key, value, data_file(L"config.ini").c_str())) {
+        MessageBoxW(nullptr, L"Ayar kaydedilemedi: C:\\ProgramData\\SafeDPI\\config.ini dosyasına yazılamıyor.", L"SafeDPI", MB_ICONERROR | MB_SETFOREGROUND);
+        return;
+    }
+    apply_settings();
+}
+
+static void on_setting(int i)
+{
+    if (i < N_CHOICES) {
+        const Choice& c = CHOICES[i];
+        if (get_setting(c.key) == c.value) return;
+        if (!wcscmp(c.key, L"scope") && !wcscmp(c.value, L"all") &&
+            MessageBoxW(nullptr, L"SafeDPI bütün HTTPS sitelerinin bağlantı başlangıcını değiştirecek. Bankacılık gibi siteler de buna dahil olur ve bazıları sorun çıkarabilir.\n\nDevam edilsin mi?",
+                        L"SafeDPI", MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2 | MB_SETFOREGROUND) != IDYES) return;
+        change_setting(c.key, c.value);
+    } else if (i < N_CHOICES + N_TOGGLES) {
+        const wchar_t* key = TOGGLES[i - N_CHOICES].key;
+        change_setting(key, get_setting(key) == L"1" ? L"0" : L"1");
+    }
+}
+
+static HMENU settings_menu()
+{
+    HMENU m = CreatePopupMenu();
+    const struct { const wchar_t *key, *title; } groups[] = {
+        { L"scope", L"Kapsam" }, { L"dns", L"DNS yönlendirme" }, { L"split", L"Bölme konumu" }, { L"fake", L"Sahte ClientHello" } };
+    for (auto& g : groups) {
+        HMENU sub = CreatePopupMenu();
+        std::wstring cur = get_setting(g.key);
+        for (int i = 0; i < N_CHOICES; i++)
+            if (!wcscmp(CHOICES[i].key, g.key)) {
+                AppendMenuW(sub, MF_STRING, ID_SETTING + i, CHOICES[i].label);
+                if (cur == CHOICES[i].value) CheckMenuRadioItem(sub, ID_SETTING + i, ID_SETTING + i, ID_SETTING + i, MF_BYCOMMAND);
+            }
+        AppendMenuW(m, MF_POPUP, (UINT_PTR)sub, g.title);
+    }
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    for (int i = 0; i < N_TOGGLES; i++)
+        AppendMenuW(m, MF_STRING | (get_setting(TOGGLES[i].key) == L"1" ? MF_CHECKED : 0), ID_SETTING + N_CHOICES + i, TOGGLES[i].label);
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(m, MF_STRING, ID_DEFAULTS, L"Varsayılanlara dön");
+    return m;
+}
+
 static void show_menu()
 {
     DWORD st = query_state();
@@ -118,6 +254,7 @@ static void show_menu()
     AppendMenuW(m, MF_STRING | (st == SERVICE_STOPPED ? 0 : MF_GRAYED), ID_ON, L"Aç");
     AppendMenuW(m, MF_STRING | (st == SERVICE_RUNNING ? 0 : MF_GRAYED), ID_OFF, L"Kapat");
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(m, MF_POPUP | (st == 0 || g_applying ? MF_GRAYED : 0), (UINT_PTR)settings_menu(), L"Ayarlar");
     AppendMenuW(m, MF_STRING, ID_LOG, L"Kayıt dosyasını aç");
     AppendMenuW(m, MF_STRING, ID_EXIT, L"Simgeyi kapat (SafeDPI çalışmaya devam eder)");
     SetMenuDefaultItem(m, st == SERVICE_RUNNING ? ID_OFF : ID_ON, FALSE);
@@ -145,9 +282,16 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         case ID_OFF: set_service(false); break;
         case ID_LOG: open_log(); break;
         case ID_EXIT: DestroyWindow(h); break;
+        case ID_DEFAULTS: change_setting(nullptr, nullptr); break;
+        default: if (LOWORD(wp) >= ID_SETTING) on_setting(LOWORD(wp) - ID_SETTING);
         }
         return 0;
     case WM_TIMER: update_icon(); return 0;
+    case WM_APPLIED:
+        update_icon(true);
+        InterlockedExchange(&g_applying, 0);
+        balloon(wp ? L"Ayarlar uygulandı" : L"SafeDPI yeni ayarlarla başlatılamadı. Ayrıntı kayıt dosyasında.", !wp);
+        return 0;
     case WM_DESTROY: Shell_NotifyIconW(NIM_DELETE, &g_nid); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);

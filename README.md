@@ -34,7 +34,22 @@ Kaldırmak için: Ayarlar → Uygulamalar → SafeDPI. Sürücüyü SafeDPI kurd
 
 **Elle kurulum (MSI olmadan):** [WinpkFilter'ı](https://github.com/wiresock/ndisapi/releases) ayrıca kurun, sonra yönetici olarak `safedpi.exe --install --domains discord.com,discord.gg,... --log C:\ProgramData\SafeDPI\safedpi.log`. Kaldırmak için `safedpi.exe --uninstall`.
 
-### Seçenekler
+### Ayarlar (tray menüsü)
+Simgeye sağ tıklayın → **Ayarlar**. Seçim hemen uygulanır: SafeDPI bir iki saniyeliğine yeniden başlar, UAC sormaz.
+
+| Ayar | Seçenekler |
+|---|---|
+| Kapsam | yalnızca Discord (varsayılan), tüm HTTPS siteleri |
+| DNS yönlendirme | Yandex `77.88.8.8:1253` (varsayılan), OpenDNS `208.67.222.222:443`, kapalı |
+| Bölme konumu | 1, 2 (varsayılan), 3, 5. bayt |
+| Sahte ClientHello | kapalı (varsayılan), düşük TTL, hatalı sıra numarası |
+| Parçaları ters sırada gönder | açık (varsayılan) |
+| HTTP (port 80) isteklerini de böl | kapalı (varsayılan) |
+| Ayrıntılı kayıt | kapalı (varsayılan) |
+
+Ayarlar `C:\ProgramData\SafeDPI\config.ini` dosyasında durur ve hizmetin komut satırındaki değerlerin önüne geçer. Hizmet yalnızca bu tablodaki değerleri kabul eder. Başka bir DNS sunucusu ya da alan adı listesi için aşağıdaki komut satırı seçeneklerini kullanın.
+
+### Komut satırı seçenekleri
 | Seçenek | Açıklama |
 |---|---|
 | `--split N` | bölme konumu, bayt (varsayılan 2, 0 = bölme yok) |
@@ -80,6 +95,8 @@ SafeDPI is a GoodbyeDPI-style DPI bypass that uses the **WinpkFilter (ndisrd) dr
 **Install:**
 1. Stop and disable GoodbyeDPI/zapret.
 2. Run `SafeDPI-x.y.z.msi` from Releases (Windows 10/11 x64). It installs the WinpkFilter driver if it is missing, the auto-start service, and a tray icon (green = on, grey = off) that turns it on and off without a UAC prompt. If you installed 1.0.1 or 1.0.2 with `SafeDPI-Setup.exe`, uninstall that first.
+
+**Settings:** right-click the tray icon → *Ayarlar* to change scope, DNS, split position, fake ClientHello, order, HTTP and verbose logging. They apply at once without UAC. The service accepts only this fixed set of values from `%ProgramData%\SafeDPI\config.ini`.
 
 For a manual install, install WinpkFilter yourself and run `safedpi.exe --install [options]` as administrator.
 

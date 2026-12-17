@@ -651,6 +651,38 @@ static bool parse_args(int argc, char** argv, std::string* passthrough)
     return true;
 }
 
+// ---------------------------------------------------------------- tray settings
+
+// %ProgramData%\SafeDPI\config.ini is written by the tray icon without admin rights, so it is untrusted:
+// only these fixed choices are accepted (no free DNS address, file path or domain). Missing or unknown
+// values keep what the service command line says. Read by the service only, at every start.
+static void load_tray_settings()
+{
+    char dir[MAX_PATH];
+    DWORD n = GetEnvironmentVariableA("ProgramData", dir, MAX_PATH);
+    if (!n || n >= MAX_PATH) return;
+    std::string file = std::string(dir) + "\\SafeDPI\\config.ini";
+    auto get = [&](const char* key) -> std::string {
+        char v[32]; GetPrivateProfileStringA("SafeDPI", key, "", v, sizeof v, file.c_str()); return v;
+    };
+    auto flag = [&](const char* key, bool& out) { std::string v = get(key); if (v == "1") out = true; else if (v == "0") out = false; };
+
+    if (get("scope") == "all") g_cfg.domains.clear();
+    std::string v = get("dns");
+    if (v == "off") g_cfg.dns = false;
+    else if (v == "yandex")  { g_cfg.dns = true; inet_pton(AF_INET, "77.88.8.8", &g_cfg.dns_ip); g_cfg.dns_port = 1253; }
+    else if (v == "opendns") { g_cfg.dns = true; inet_pton(AF_INET, "208.67.222.222", &g_cfg.dns_ip); g_cfg.dns_port = 443; }
+    v = get("split");
+    if (v == "1" || v == "2" || v == "3" || v == "5") g_cfg.split_pos = atoi(v.c_str());
+    v = get("fake");
+    if (v == "none") g_cfg.fake = FAKE_NONE;
+    else if (v == "ttl") g_cfg.fake = FAKE_TTL;
+    else if (v == "badseq") g_cfg.fake = FAKE_BADSEQ;
+    flag("reverse", g_cfg.reverse);
+    flag("http", g_cfg.http);
+    flag("verbose", g_cfg.verbose);
+}
+
 // ---------------------------------------------------------------- service
 
 static const wchar_t* SVC_NAME = L"SafeDPI";
@@ -760,6 +792,7 @@ int main(int argc, char** argv)
 
     if (service) {
         g_service = true;
+        load_tray_settings();
         SERVICE_TABLE_ENTRYW t[] = { { (LPWSTR)SVC_NAME, svc_main }, { nullptr, nullptr } };
         StartServiceCtrlDispatcherW(t);
         return 0;
