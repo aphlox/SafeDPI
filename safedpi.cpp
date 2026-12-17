@@ -7,8 +7,9 @@
 //     and send the pieces in reverse order; optionally send a fake ClientHello first
 //     (low TTL = never reaches the server, or a bad sequence number = server ignores it).
 //   * Optional: outgoing plain HTTP request (TCP/80) split the same way.
-//   * Outgoing DNS (UDP/53) is redirected to another resolver/port (default 77.88.8.8:1253,
-//     like the GoodbyeDPI config on this PC) and answers are rewritten back.
+//   * Outgoing DNS (UDP/53) is answered over encrypted DNS (DoH) from 1.1.1.1. If that fails or is slow,
+//     the query is redirected to a plain resolver on another port (default 77.88.8.8:1253) and the
+//     answer is rewritten back.
 //   * Everything else (games, UDP, other ports) is passed by the driver's static filter in the
 //     kernel and never reaches this program.
 //
@@ -23,7 +24,7 @@
 //   --fake-ttl N       fixed TTL for --fake ttl (default 0 = auto from SYN/ACK hop count)
 //   --http             also split HTTP requests on port 80
 //   --no-dns           do not redirect DNS
-//   --dns IP:PORT      DNS target (default 77.88.8.8:1253)
+//   --dns IP:PORT      plain DNS target instead of encrypted 1.1.1.1 (e.g. 77.88.8.8:1253)
 //   --domains a,b,c    only touch ClientHellos whose SNI ends with one of these
 //                      (if the SNI is not in the first segment, the server IP decides: IPs are
 //                       learned from DNS answers for these domains)
@@ -36,6 +37,7 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <iphlpapi.h>
+#include <winhttp.h>
 #include <sddl.h>
 #include <tchar.h>
 #include <cstdio>
@@ -48,12 +50,14 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <algorithm>
+#include <deque>
 
 #include "ndis/include/Common.h"
 #include "ndis/include/ndisapi.h"
 
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "iphlpapi.lib")
+#pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "advapi32.lib")
 
 // ---------------------------------------------------------------- config / log
@@ -67,6 +71,7 @@ struct Config {
     int      fake_ttl  = 0;            // 0 = auto
     bool     http      = false;
     bool     dns       = true;
+    bool     doh       = true;         // encrypted DNS to 1.1.1.1; dns_ip:dns_port is then the fallback
     uint32_t dns_ip    = 0;            // network order
     uint16_t dns_port  = 1253;         // host order
     std::vector<std::string> domains;
@@ -429,6 +434,212 @@ static void handle_udp_out(INTERMEDIATE_BUFFER& buf, int eth_len)
     g_cnt_dns_out++;
 }
 
+// ---------------------------------------------------------------- encrypted DNS (DoH)
+//
+// The packet loop owns all state. Worker threads only do the HTTPS request: they take a DohJob from
+// g_doh_q->todo and put it back on ->done. A query that has no good answer after DOH_WAIT_MS is sent
+// to the plain fallback resolver instead, so DNS keeps working when 1.1.1.1 is not reachable.
+
+#ifndef DOH_HOST                          // a test build can point this at a dead address
+#define DOH_HOST L"1.1.1.1"
+#endif
+static const int DOH_WORKERS = 32, DOH_WAIT_MS = 700, DOH_DOWN_MS = 30000;
+static const size_t DOH_MAX_PENDING = 256;
+
+struct DohJob { uint32_t id; std::vector<uint8_t> msg; bool ok; };
+struct DohQueue {
+    CRITICAL_SECTION cs; HANDLE sem, done_event; HINTERNET session = nullptr, conn = nullptr;
+    std::deque<DohJob> todo, done;
+};
+struct DohPending { HANDLE adapter; INTERMEDIATE_BUFFER buf; int eth_len; ULONGLONG t; };
+
+static DohQueue* g_doh_q = nullptr;       // never freed: workers may outlive run() until the process exits
+static std::unordered_map<uint32_t, DohPending> g_doh_pending;
+static uint32_t g_doh_next = 1;
+static int g_doh_fails = 0;
+static ULONGLONG g_doh_last_ok = 0;
+static ULONGLONG g_doh_down_until = 0;
+static unsigned long long g_cnt_doh = 0, g_cnt_doh_fallback = 0;
+
+static bool doh_request(HINTERNET conn, const std::vector<uint8_t>& q, std::vector<uint8_t>& out)
+{
+    HINTERNET r = WinHttpOpenRequest(conn, L"POST", L"/dns-query", nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    if (!r) return false;
+    DWORD off = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
+    WinHttpSetOption(r, WINHTTP_OPTION_DISABLE_FEATURE, &off, sizeof off);
+    bool ok = false;
+    DWORD status = 0, len = sizeof status;
+    out.clear();
+    if (WinHttpSendRequest(r, L"Content-Type: application/dns-message\r\nAccept: application/dns-message", (DWORD)-1,
+                           (void*)q.data(), (DWORD)q.size(), (DWORD)q.size(), 0) &&
+        WinHttpReceiveResponse(r, nullptr) &&
+        WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &len, nullptr) && status == 200) {
+        uint8_t b[4096]; DWORD n = 0;
+        while ((ok = WinHttpReadData(r, b, sizeof b, &n) != FALSE) && n) {
+            if (out.size() + n > 65535) { ok = false; break; }
+            out.insert(out.end(), b, b + n);
+        }
+    }
+    WinHttpCloseHandle(r);
+    // must be a response to this very query
+    return ok && out.size() >= 12 && (out[2] & 0x80) && out[0] == q[0] && out[1] == q[1];
+}
+
+static DWORD WINAPI doh_worker(LPVOID p)
+{
+    auto* d = (DohQueue*)p;
+    for (;;) {
+        WaitForSingleObject(d->sem, INFINITE);
+        DohJob j;
+        EnterCriticalSection(&d->cs);
+        bool have = !d->todo.empty();
+        if (have) { j = std::move(d->todo.front()); d->todo.pop_front(); }
+        LeaveCriticalSection(&d->cs);
+        if (!have) continue;
+        std::vector<uint8_t> out;
+        j.ok = doh_request(d->conn, j.msg, out);
+        j.msg = std::move(out);
+        EnterCriticalSection(&d->cs);
+        d->done.push_back(std::move(j));
+        LeaveCriticalSection(&d->cs);
+        SetEvent(d->done_event);
+    }
+}
+
+static bool doh_start()
+{
+    auto* d = new DohQueue;
+    InitializeCriticalSection(&d->cs);
+    d->sem = CreateSemaphoreW(nullptr, 0, 0x7fffffff, nullptr);
+    d->done_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    d->session = WinHttpOpen(L"SafeDPI", WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr, nullptr, 0);
+    if (d->session) {
+        WinHttpSetTimeouts(d->session, 2000, 2000, 2000, 2000);
+        DWORD h2 = WINHTTP_PROTOCOL_FLAG_HTTP2;
+        WinHttpSetOption(d->session, WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, &h2, sizeof h2);
+        d->conn = WinHttpConnect(d->session, DOH_HOST, INTERNET_DEFAULT_HTTPS_PORT, 0);   // certificate is valid for the IP
+    }
+    if (!d->sem || !d->done_event || !d->conn) return false;
+    for (int i = 0; i < DOH_WORKERS; i++) {
+        HANDLE t = CreateThread(nullptr, 0, doh_worker, d, 0, nullptr);
+        if (t) CloseHandle(t); else if (!i) return false;
+    }
+    g_doh_q = d;
+    return true;
+}
+
+// queue the DNS query in buf; false = not possible now, use the fallback
+static bool doh_submit(HANDLE adapter, const INTERMEDIATE_BUFFER& buf, int eth_len)
+{
+    if (!g_doh_q || g_doh_pending.size() >= DOH_MAX_PENDING || GetTickCount64() < g_doh_down_until) return false;
+    const uint8_t* ip = buf.m_IBuffer + eth_len;
+    int ihl = (ip[0] & 0x0f) * 4;
+    if (ihl < 20 || (be16(ip + 6) & 0x3fff) || (int)buf.m_Length < eth_len + ihl + 8 + 12) return false;   // fragment / too short
+    const uint8_t* udp = ip + ihl;
+    int n = be16(udp + 4) - 8;
+    if (be16(udp + 2) != 53 || n < 12 || eth_len + ihl + 8 + n > (int)buf.m_Length || (udp[8 + 2] & 0x80)) return false;
+    DohJob j{ g_doh_next++, std::vector<uint8_t>(udp + 8, udp + 8 + n), false };
+    g_doh_pending[j.id] = { adapter, buf, eth_len, GetTickCount64() };
+    EnterCriticalSection(&g_doh_q->cs);
+    g_doh_q->todo.push_back(std::move(j));
+    LeaveCriticalSection(&g_doh_q->cs);
+    ReleaseSemaphore(g_doh_q->sem, 1, nullptr);
+    return true;
+}
+
+static void doh_fallback(DohPending& p)
+{
+    // a single slow name is not an outage: count it only if nothing else was answered since it was sent
+    if (g_doh_last_ok < p.t && g_doh_fails < 3 && ++g_doh_fails == 3) logf("encrypted DNS (1.1.1.1) not working, using %s:%u", ip_str(g_cfg.dns_ip).c_str(), g_cfg.dns_port);
+    if (g_doh_fails >= 3) g_doh_down_until = GetTickCount64() + DOH_DOWN_MS;   // then one query tries again
+    handle_udp_out(p.buf, p.eth_len);
+    send_to_adapter(p.adapter, &p.buf);
+    g_cnt_doh_fallback++;
+}
+
+// largest UDP answer the client accepts (EDNS size if it sent one), limited to one normal packet
+static int dns_udp_limit(const uint8_t* m, int len)
+{
+    int lim = 512;
+    if (be16(m + 4) == 1 && !be16(m + 6) && !be16(m + 8) && be16(m + 10)) {
+        int off = dns_name(m, len, 12, nullptr);
+        if (off > 0 && off + 4 + 11 <= len && m[off + 4] == 0 && be16(m + off + 5) == 41) lim = std::max(lim, (int)be16(m + off + 7));
+    }
+    return std::min(lim, 1472);
+}
+
+// cut an answer down to the records that fit and set the TC bit
+static void dns_truncate(std::vector<uint8_t>& m, int lim)
+{
+    int len = (int)m.size(), off = 12, an = 0, total = be16(&m[6]);
+    for (int i = 0; i < be16(&m[4]); i++) { off = dns_name(m.data(), len, off, nullptr); if (off < 0 || (off += 4) > len) { off = 12; wr16(&m[4], 0); total = 0; break; } }
+    int keep = off;
+    for (; an < total; an++) {
+        off = dns_name(m.data(), len, off, nullptr);
+        if (off < 0 || off + 10 > len) break;
+        off += 10 + be16(&m[off + 8]);
+        if (off > len || off > lim) break;
+        keep = off;
+    }
+    if (an < total || !total) m[2] |= 0x02;
+    wr16(&m[6], (uint16_t)an); wr16(&m[8], 0); wr16(&m[10], 0);
+    m.resize(keep);
+}
+
+// turn the saved query packet into the answer packet and hand it to Windows
+static void doh_answer(DohPending& p, std::vector<uint8_t>& m)
+{
+    uint8_t* eth = p.buf.m_IBuffer;
+    uint8_t* ip = eth + p.eth_len;
+    uint8_t* udp = ip + (ip[0] & 0x0f) * 4;
+    int lim = dns_udp_limit(udp + 8, be16(udp + 4) - 8);
+    if (!g_cfg.domains.empty()) learn_dns_answer(m.data(), (int)m.size());
+    if ((int)m.size() > lim) dns_truncate(m, lim);
+    uint16_t sport = be16(udp);
+    uint8_t mac[6], addr[4];
+    memcpy(mac, eth, 6); memcpy(eth, eth + 6, 6); memcpy(eth + 6, mac, 6);
+    memcpy(addr, ip + 12, 4); memcpy(ip + 12, ip + 16, 4); memcpy(ip + 16, addr, 4);
+    udp = ip + 20;                                           // no IP options in the answer
+    ip[0] = 0x45; ip[1] = 0;
+    wr16(ip + 2, (uint16_t)(28 + m.size()));
+    wr16(ip + 4, (uint16_t)rand()); wr16(ip + 6, 0);
+    ip[8] = 64; ip[9] = IPPROTO_UDP;
+    wr16(udp, 53); wr16(udp + 2, sport); wr16(udp + 4, (uint16_t)(8 + m.size()));
+    memcpy(udp + 8, m.data(), m.size());
+    p.buf.m_Length = (DWORD)(p.eth_len + 28 + m.size());
+    p.buf.m_dwDeviceFlags = PACKET_FLAG_ON_RECEIVE;
+    fix_checksums(ip);
+    ETH_REQUEST req{};
+    req.hAdapterHandle = p.adapter;
+    req.EthPacket.Buffer = &p.buf;
+    g_api->SendPacketToMstcp(&req);
+    g_cnt_doh++;
+}
+
+// finished requests and timeouts; called from the packet loop
+static void doh_poll()
+{
+    if (!g_doh_q) return;
+    std::deque<DohJob> done;
+    EnterCriticalSection(&g_doh_q->cs);
+    done.swap(g_doh_q->done);
+    LeaveCriticalSection(&g_doh_q->cs);
+    for (auto& j : done) {
+        auto it = g_doh_pending.find(j.id);
+        if (j.ok) g_doh_last_ok = GetTickCount64();
+        if (it == g_doh_pending.end()) continue;             // already answered by the fallback
+        if (j.ok) {
+            if (g_doh_fails >= 3) logf("encrypted DNS (1.1.1.1) works again");
+            g_doh_fails = 0; g_doh_down_until = 0;
+            doh_answer(it->second, j.msg);
+        } else doh_fallback(it->second);
+        g_doh_pending.erase(it);
+    }
+    ULONGLONG now = GetTickCount64();
+    for (auto it = g_doh_pending.begin(); it != g_doh_pending.end();)
+        if (now - it->second.t > DOH_WAIT_MS) { doh_fallback(it->second); it = g_doh_pending.erase(it); } else ++it;
+}
+
 static void handle_udp_in(INTERMEDIATE_BUFFER& buf, int eth_len)
 {
     uint8_t* ip = buf.m_IBuffer + eth_len;
@@ -527,6 +738,15 @@ static void release_adapters()
     g_adapter_handles.clear(); g_events.clear();
 }
 
+// Forget answers Windows cached before we were running, otherwise a fake address from the provider
+// keeps being used until it expires. Needs admin rights (the service has them).
+static void flush_dns_cache()
+{
+    HMODULE h = LoadLibraryExW(L"dnsapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    auto f = h ? (BOOL(WINAPI*)())GetProcAddress(h, "DnsFlushResolverCache") : nullptr;
+    if (!f || !f()) logf("note: could not clear the Windows DNS cache");
+}
+
 static int run()
 {
     build_fake_client_hello();
@@ -537,7 +757,7 @@ static int run()
 
     if (!apply_filters(g_cfg.fake == FAKE_TTL && g_cfg.fake_ttl == 0)) { logf("ERROR: SetPacketFilterTable failed"); return 4; }
 
-    for (unsigned i = 0; i < g_adapters.m_nAdapterCount && g_events.size() < MAXIMUM_WAIT_OBJECTS - 1; i++) {
+    for (unsigned i = 0; i < g_adapters.m_nAdapterCount && g_events.size() < MAXIMUM_WAIT_OBJECTS - 2; i++) {
         HANDLE h = g_adapters.m_nAdapterHandle[i];
         HANDLE ev = CreateEvent(nullptr, TRUE, FALSE, nullptr);
         if (!ev || !g_api->SetPacketEvent(h, ev)) { if (ev) CloseHandle(ev); continue; }
@@ -551,20 +771,26 @@ static int run()
     }
     if (g_events.empty()) { logf("ERROR: no adapter attached"); return 5; }
 
-    logf("running: split=%d reverse=%d fake=%s fake_ttl=%d http=%d dns=%s:%u domains=%zu",
+    if (g_cfg.dns && g_cfg.doh && !doh_start()) { logf("WARNING: encrypted DNS could not start (%lu), using the fallback", GetLastError()); g_cfg.doh = false; }
+
+    logf("running: split=%d reverse=%d fake=%s fake_ttl=%d http=%d dns=%s%s:%u domains=%zu",
          g_cfg.split_pos, g_cfg.reverse, g_cfg.fake == FAKE_NONE ? "none" : g_cfg.fake == FAKE_TTL ? "ttl" : "badseq",
-         g_cfg.fake_ttl, g_cfg.http, g_cfg.dns ? ip_str(g_cfg.dns_ip).c_str() : "off", g_cfg.dns_port, g_cfg.domains.size());
+         g_cfg.fake_ttl, g_cfg.http, g_cfg.dns && g_cfg.doh ? "https://1.1.1.1, fallback " : "", g_cfg.dns ? ip_str(g_cfg.dns_ip).c_str() : "off", g_cfg.dns_port, g_cfg.domains.size());
+
+    if (g_cfg.dns) flush_dns_cache();
 
     std::vector<HANDLE> waits = g_events;
     waits.push_back(g_stop);
+    const DWORD stop_index = (DWORD)waits.size() - 1;
+    if (g_doh_q) waits.push_back(g_doh_q->done_event);
     static INTERMEDIATE_BUFFER buf;
     ETH_REQUEST req{};
     req.EthPacket.Buffer = &buf;
     ULONGLONG last_stats = GetTickCount64(), last_gc = last_stats;
 
     for (;;) {
-        DWORD w = WaitForMultipleObjects((DWORD)waits.size(), waits.data(), FALSE, 5000);
-        if (w == WAIT_OBJECT_0 + waits.size() - 1) break;
+        DWORD w = WaitForMultipleObjects((DWORD)waits.size(), waits.data(), FALSE, g_doh_pending.empty() ? 5000 : 50);
+        if (w == WAIT_OBJECT_0 + stop_index) break;
         if (w >= WAIT_OBJECT_0 && w < WAIT_OBJECT_0 + g_events.size()) {
             size_t i = w - WAIT_OBJECT_0;
             HANDLE adapter = g_adapter_handles[i];
@@ -577,7 +803,10 @@ static int run()
                     uint8_t proto = ip[9];
                     if (buf.m_dwDeviceFlags == PACKET_FLAG_ON_SEND) {
                         if (proto == IPPROTO_TCP) consumed = handle_tcp_out(adapter, buf, eth_len);
-                        else if (proto == IPPROTO_UDP && g_cfg.dns) handle_udp_out(buf, eth_len);
+                        else if (proto == IPPROTO_UDP && g_cfg.dns) {
+                            consumed = g_cfg.doh && doh_submit(adapter, buf, eth_len);
+                            if (!consumed) handle_udp_out(buf, eth_len);
+                        }
                     } else {
                         if (proto == IPPROTO_UDP && g_cfg.dns) handle_udp_in(buf, eth_len);
                         else if (proto == IPPROTO_TCP) handle_tcp_in(buf, eth_len);
@@ -589,6 +818,7 @@ static int run()
             }
             ResetEvent(g_events[i]);
         }
+        doh_poll();
         ULONGLONG now = GetTickCount64();
         if (g_synack_filter && g_non_synack_seen > 50) {
             logf("WARNING: driver TCP-flags filter matches non SYN/ACK packets; disabling auto-ttl tracking");
@@ -601,11 +831,11 @@ static int run()
             last_gc = now;
         }
         if (now - last_stats > 600000) {
-            logf("stats: split=%llu fake=%llu dns_out=%llu dns_in=%llu", g_cnt_split, g_cnt_fake, g_cnt_dns_out, g_cnt_dns_in);
+            logf("stats: split=%llu fake=%llu doh=%llu doh_fallback=%llu dns_out=%llu dns_in=%llu", g_cnt_split, g_cnt_fake, g_cnt_doh, g_cnt_doh_fallback, g_cnt_dns_out, g_cnt_dns_in);
             last_stats = now;
         }
     }
-    logf("stopping: split=%llu fake=%llu dns_out=%llu dns_in=%llu", g_cnt_split, g_cnt_fake, g_cnt_dns_out, g_cnt_dns_in);
+    logf("stopping: split=%llu fake=%llu doh=%llu doh_fallback=%llu dns_out=%llu dns_in=%llu", g_cnt_split, g_cnt_fake, g_cnt_doh, g_cnt_doh_fallback, g_cnt_dns_out, g_cnt_dns_in);
     release_adapters();
     return 0;
 }
@@ -627,6 +857,7 @@ static bool parse_args(int argc, char** argv, std::string* passthrough)
         else if (a == "--http") g_cfg.http = true;
         else if (a == "--no-dns") g_cfg.dns = false;
         else if (a == "--dns") {
+            g_cfg.doh = false;
             std::string v = next(); size_t c = v.find(':');
             std::string host = v.substr(0, c);
             if (inet_pton(AF_INET, host.c_str(), &g_cfg.dns_ip) != 1) { fprintf(stderr, "bad --dns\n"); return false; }
@@ -670,8 +901,9 @@ static void load_tray_settings()
     if (get("scope") == "all") g_cfg.domains.clear();
     std::string v = get("dns");
     if (v == "off") g_cfg.dns = false;
-    else if (v == "yandex")  { g_cfg.dns = true; inet_pton(AF_INET, "77.88.8.8", &g_cfg.dns_ip); g_cfg.dns_port = 1253; }
-    else if (v == "opendns") { g_cfg.dns = true; inet_pton(AF_INET, "208.67.222.222", &g_cfg.dns_ip); g_cfg.dns_port = 443; }
+    else if (v == "cloudflare") g_cfg.dns = g_cfg.doh = true;
+    else if (v == "yandex")  { g_cfg.dns = true; g_cfg.doh = false; inet_pton(AF_INET, "77.88.8.8", &g_cfg.dns_ip); g_cfg.dns_port = 1253; }
+    else if (v == "opendns") { g_cfg.dns = true; g_cfg.doh = false; inet_pton(AF_INET, "208.67.222.222", &g_cfg.dns_ip); g_cfg.dns_port = 443; }
     v = get("split");
     if (v == "1" || v == "2" || v == "3" || v == "5") g_cfg.split_pos = atoi(v.c_str());
     v = get("fake");

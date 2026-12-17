@@ -28,7 +28,8 @@ struct Choice { const wchar_t *key, *value, *label; };
 static const Choice CHOICES[] = {
     { L"scope", L"discord", L"Yalnızca Discord (önerilen)" },
     { L"scope", L"all",     L"Tüm HTTPS siteleri" },
-    { L"dns",   L"yandex",  L"Yandex 77.88.8.8:1253 (varsayılan)" },
+    { L"dns",   L"cloudflare", L"Cloudflare 1.1.1.1, şifreli (varsayılan)" },
+    { L"dns",   L"yandex",  L"Yandex 77.88.8.8:1253" },
     { L"dns",   L"opendns", L"OpenDNS 208.67.222.222:443" },
     { L"dns",   L"off",     L"Kapalı" },
     { L"split", L"1",       L"1. bayt" },
@@ -148,7 +149,7 @@ static std::wstring get_setting(const wchar_t* key)
     GetPrivateProfileStringW(L"SafeDPI", key, L"", v, 32, data_file(L"config.ini").c_str());
     if (*v) return v;
     if (!wcscmp(key, L"scope")) return L"discord";
-    if (!wcscmp(key, L"dns"))   return L"yandex";
+    if (!wcscmp(key, L"dns"))   return L"cloudflare";
     if (!wcscmp(key, L"split")) return L"2";
     if (!wcscmp(key, L"fake"))  return L"none";
     if (!wcscmp(key, L"update")) return L"1";

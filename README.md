@@ -15,7 +15,7 @@ GoodbyeDPI ve zapret'in kullandığı **WinDivert** sürücüsü bu listede (kod
 
 ### Ne yapar
 - **TLS ClientHello (TCP 443):** Bağlantının ilk veri paketini 2. bayttan ikiye böler ve parçaları ters sırada gönderir (GoodbyeDPI `-e 2 --reverse-frag` ile aynı mantık).
-- **DNS (UDP 53):** Sorguları başka bir çözücüye/porta yönlendirir. Varsayılan `77.88.8.8:1253`. Cevapları geri çevirir, böylece DNS zehirlemesi aşılır.
+- **DNS (UDP 53):** Sorguları yakalayıp Cloudflare `1.1.1.1` sunucusuna şifreli (DoH) gönderir, böylece sağlayıcı cevabı değiştiremez. Şifreli DNS cevap vermezse ya da 0,7 saniyeyi aşarsa sorgu yedek olarak Yandex `77.88.8.8:1253` sunucusuna gider.
 - **`--domains`:** Yalnızca listedeki alan adlarına dokunur. Site adı (SNI) ilk pakette görünmüyorsa, örneğin büyük post-quantum ClientHello'larda, sunucu IP'si bu alan adlarının DNS cevaplarından öğrenilir. Liste verilmezse bütün HTTPS bağlantılarına uygulanır.
 - **Diğer her şey:** Oyunlar, UDP ve diğer portlar sürücünün çekirdekteki filtresinden doğrudan geçer, programa hiç uğramaz. Trafik başka bir sunucuya yönlendirilmez.
 - **İsteğe bağlı sahte ClientHello:** `--fake ttl` (düşük TTL, otomatik hesaplanır) ya da `--fake badseq`.
@@ -40,7 +40,7 @@ Simgeye sağ tıklayın → **Ayarlar**. Seçim hemen uygulanır: SafeDPI bir ik
 | Ayar | Seçenekler |
 |---|---|
 | Kapsam | yalnızca Discord (varsayılan), tüm HTTPS siteleri |
-| DNS yönlendirme | Yandex `77.88.8.8:1253` (varsayılan), OpenDNS `208.67.222.222:443`, kapalı |
+| DNS yönlendirme | Cloudflare `1.1.1.1` şifreli, yedeği Yandex (varsayılan), Yandex `77.88.8.8:1253`, OpenDNS `208.67.222.222:443`, kapalı |
 | Bölme konumu | 1, 2 (varsayılan), 3, 5. bayt |
 | Sahte ClientHello | kapalı (varsayılan), düşük TTL, hatalı sıra numarası |
 | Parçaları ters sırada gönder | açık (varsayılan) |
@@ -66,7 +66,7 @@ Tray, yeni sürüm olup olmadığına günde bir GitHub'dan bakar ve varsa bir k
 | `--fake-ttl N` | `--fake ttl` için sabit TTL (0 = otomatik) |
 | `--http` | port 80 HTTP isteklerini de böl |
 | `--no-dns` | DNS yönlendirme kapalı |
-| `--dns IP:PORT` | DNS hedefi (varsayılan 77.88.8.8:1253) |
+| `--dns IP:PORT` | şifreli 1.1.1.1 yerine bu düz DNS sunucusu (ör. 77.88.8.8:1253) |
 | `--domains a,b,c` | yalnızca bu alan adları |
 | `--log DOSYA` | kayıt dosyası |
 | `-v` | her değiştirilen paketi kaydet |
@@ -97,7 +97,7 @@ SafeDPI is a GoodbyeDPI-style DPI bypass that uses the **WinpkFilter (ndisrd) dr
 
 **What it does:**
 - Splits the first TLS ClientHello segment at byte 2 and sends the pieces in reverse order.
-- Redirects DNS (default `77.88.8.8:1253`) and rewrites the answers.
+- Answers DNS queries over encrypted DNS (DoH) from Cloudflare `1.1.1.1`. If that fails or takes longer than 0.7 s, the query goes to Yandex `77.88.8.8:1253` instead.
 - With `--domains` it only touches the listed domains. When the SNI is not in the first segment, it matches on server IPs learned from DNS answers for those domains.
 - Everything else is passed in the kernel by a static filter and never reaches user mode.
 
