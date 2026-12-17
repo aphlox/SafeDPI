@@ -48,6 +48,8 @@ Simgeye sağ tıklayın → **Ayarlar**. Seçim hemen uygulanır: SafeDPI bir ik
 | Ayrıntılı kayıt | kapalı (varsayılan) |
 | Güncellemeleri günde bir denetle | açık (varsayılan) |
 
+**Kapsam yalnızca bağlantı bölmeyi sınırlar.** DNS yönlendirme açıkken bütün sitelerin DNS sorguları seçilen sunucuya gider. İstemiyorsanız DNS yönlendirmeyi kapatın.
+
 Ayarlar `C:\ProgramData\SafeDPI\config.ini` dosyasında durur ve hizmetin komut satırındaki değerlerin önüne geçer. Hizmet yalnızca bu tablodaki değerleri kabul eder. Başka bir DNS sunucusu ya da alan adı listesi için aşağıdaki komut satırı seçeneklerini kullanın.
 
 ### Güncelleme
@@ -103,7 +105,7 @@ SafeDPI is a GoodbyeDPI-style DPI bypass that uses the **WinpkFilter (ndisrd) dr
 1. Stop and disable GoodbyeDPI/zapret.
 2. Run `SafeDPI-x.y.z.msi` from Releases (Windows 10/11 x64). It installs the WinpkFilter driver if it is missing, the auto-start service, and a tray icon (green = on, grey = off) that turns it on and off without a UAC prompt. If you installed 1.0.1 or 1.0.2 with `SafeDPI-Setup.exe`, uninstall that first.
 
-**Settings:** right-click the tray icon → *Ayarlar* to change scope, DNS, split position, fake ClientHello, order, HTTP and verbose logging. They apply at once without UAC. The service accepts only this fixed set of values from `%ProgramData%\SafeDPI\config.ini`.
+**Settings:** right-click the tray icon → *Ayarlar* to change scope, DNS, split position, fake ClientHello, order, HTTP and verbose logging. They apply at once without UAC. Scope limits only the ClientHello split; while DNS redirect is on, DNS queries for all sites go to the chosen server. The service accepts only this fixed set of values from `%ProgramData%\SafeDPI\config.ini`.
 
 **Updates (1.3.0+):** the tray checks GitHub once a day (can be turned off) and shows one notification per new version. Choosing *… sürümüne güncelle* downloads the MSI, checks its SHA256 against GitHub's value and installs it after one UAC prompt. Nothing is installed unless you ask for it.
 
