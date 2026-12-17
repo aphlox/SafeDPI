@@ -2,12 +2,12 @@
 rem Build bin\SafeDPI-<version>.msi (service + tray + WinpkFilter driver) with WiX 5
 rem   dotnet tool install --global wix --version 5.0.2
 setlocal
-set VERSION=1.2.1
 set DOMAINS=discord.com,discord.gg,discordapp.com,discordapp.net,discord.media,discord.co,discordcdn.com,discord.new,dis.gd,discordstatus.com
 set NDIS_TAG=v3.6.2
 set NDIS_MSI=Windows.Packet.Filter.3.6.2.1.x64.msi
 set NDIS_SHA256=9C388C0B7F189F7FA98720BAE2CAECF7D64F30910838B80B438ECF8956B8502C
 cd /d "%~dp0"
+set /p VERSION=<..\VERSION
 wix extension add -g WixToolset.Util.wixext/5.0.2 >nul 2>nul
 
 rem driver files are taken unmodified from NT KERNEL's official package (not kept in this repository)

@@ -10,6 +10,7 @@
 #include <shellapi.h>
 #include <cstdio>
 #include <string>
+#include "update.h"
 
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -18,8 +19,9 @@
 
 static const wchar_t* SVC = L"SafeDPI";
 static const UINT WM_TRAY = WM_APP + 1;
-static const UINT WM_APPLIED = WM_APP + 2;
-enum { ID_ON = 100, ID_OFF, ID_LOG, ID_EXIT, ID_DEFAULTS, ID_SETTING = 200 };
+static const UINT WM_APPLIED = WM_APP + 2, WM_CHECKED = WM_APP + 3, WM_UPDATED = WM_APP + 4;
+static const UINT_PTR TIMER_POLL = 1, TIMER_UPDATE = 2;
+enum { ID_ON = 100, ID_OFF, ID_LOG, ID_EXIT, ID_DEFAULTS, ID_CHECK, ID_UPDATE, ID_AUTOCHECK, ID_SETTING = 200 };
 
 // One menu entry = one fixed value. The service accepts only these values (load_tray_settings in safedpi.cpp).
 struct Choice { const wchar_t *key, *value, *label; };
@@ -45,6 +47,10 @@ static const Toggle TOGGLES[] = {
 };
 static const int N_CHOICES = sizeof CHOICES / sizeof *CHOICES, N_TOGGLES = sizeof TOGGLES / sizeof *TOGGLES;
 static volatile LONG g_applying = 0;
+
+static Release g_new;                 // newer release found (UI thread only); empty version = none
+static volatile LONG g_upd_busy = 0;  // a check or an update is running
+static bool g_balloon_is_update = false;
 
 static HWND g_hwnd;
 static NOTIFYICONDATAW g_nid;
@@ -145,6 +151,7 @@ static std::wstring get_setting(const wchar_t* key)
     if (!wcscmp(key, L"dns"))   return L"yandex";
     if (!wcscmp(key, L"split")) return L"2";
     if (!wcscmp(key, L"fake"))  return L"none";
+    if (!wcscmp(key, L"update")) return L"1";
     for (auto& t : TOGGLES) if (!wcscmp(key, t.key)) return t.def ? L"1" : L"0";
     return L"";
 }
@@ -174,6 +181,7 @@ static DWORD WINAPI restart_thread(LPVOID)
 // Notifications are for errors only: the icon colour and the menu already show the state.
 static void error_balloon(const wchar_t* text)
 {
+    g_balloon_is_update = false;
     g_nid.uFlags = NIF_INFO;
     wcsncpy_s(g_nid.szInfoTitle, L"SafeDPI", _TRUNCATE);
     wcsncpy_s(g_nid.szInfo, text, _TRUNCATE);
@@ -215,6 +223,80 @@ static void on_setting(int i)
     }
 }
 
+// ---------------------------------------------------------------- update
+
+struct CheckResult { bool ok, manual; Release rel; };
+
+static DWORD WINAPI check_thread(LPVOID manual)
+{
+    auto* r = new CheckResult{ false, manual != nullptr, {} };
+    r->ok = fetch_latest(r->rel);
+    if (!PostMessageW(g_hwnd, WM_CHECKED, 0, (LPARAM)r)) delete r;
+    return 0;
+}
+
+static void start_check(bool manual)
+{
+    if (InterlockedCompareExchange(&g_upd_busy, 1, 0)) return;
+    HANDLE t = CreateThread(nullptr, 0, check_thread, (LPVOID)(INT_PTR)manual, 0, nullptr);
+    if (t) CloseHandle(t); else InterlockedExchange(&g_upd_busy, 0);
+}
+
+static DWORD WINAPI update_thread(LPVOID p)
+{
+    Release* rel = (Release*)p;
+    UpdateResult r = install_release(*rel);
+    delete rel;
+    PostMessageW(g_hwnd, WM_UPDATED, r, 0);
+    return 0;
+}
+
+static void start_update()
+{
+    if (g_new.version.empty() || InterlockedCompareExchange(&g_upd_busy, 1, 0)) return;
+    Release* rel = new Release(g_new);
+    HANDLE t = CreateThread(nullptr, 0, update_thread, rel, 0, nullptr);
+    if (t) CloseHandle(t); else { delete rel; InterlockedExchange(&g_upd_busy, 0); }
+}
+
+static void on_checked(CheckResult* r)
+{
+    InterlockedExchange(&g_upd_busy, 0);
+    bool newer = r->ok && is_newer(r->rel.version, APP_VERSION);
+    if (r->ok) g_new = newer ? r->rel : Release{};
+    std::wstring ver = widen(r->rel.version);
+    if (r->manual) {
+        if (!r->ok) MessageBoxW(nullptr, L"Güncelleme denetlenemedi. İnternet bağlantınızı kontrol edip yeniden deneyin.", L"SafeDPI", MB_ICONWARNING | MB_SETFOREGROUND);
+        else if (!newer) MessageBoxW(nullptr, (L"SafeDPI güncel (" + widen(APP_VERSION) + L").").c_str(), L"SafeDPI", MB_ICONINFORMATION | MB_SETFOREGROUND);
+        else if (MessageBoxW(nullptr, (L"SafeDPI " + ver + L" hazır (sizdeki: " + widen(APP_VERSION) + L"). Şimdi güncellensin mi?\n\nSafeDPI birkaç saniye kapanır, ayarlarınız korunur.").c_str(),
+                             L"SafeDPI", MB_ICONQUESTION | MB_YESNO | MB_SETFOREGROUND) == IDYES) start_update();
+    } else if (newer) {
+        // one notification per version, also across logons
+        wchar_t seen[32];
+        std::wstring ini = data_file(L"config.ini");
+        GetPrivateProfileStringW(L"SafeDPI", L"notified", L"", seen, 32, ini.c_str());
+        if (ver != seen) {
+            WritePrivateProfileStringW(L"SafeDPI", L"notified", ver.c_str(), ini.c_str());
+            g_balloon_is_update = true;
+            g_nid.uFlags = NIF_INFO;
+            wcsncpy_s(g_nid.szInfoTitle, (L"SafeDPI " + ver + L" hazır").c_str(), _TRUNCATE);
+            wcsncpy_s(g_nid.szInfo, L"Güncellemek için buraya ya da tray menüsündeki güncelle satırına tıklayın.", _TRUNCATE);
+            g_nid.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND;
+            Shell_NotifyIconW(NIM_MODIFY, &g_nid);
+        }
+    }
+    delete r;
+}
+
+static void on_updated(int r)
+{
+    InterlockedExchange(&g_upd_busy, 0);
+    const wchar_t* t = r == UPD_DOWNLOAD ? L"Güncelleme indirilemedi. Daha sonra yeniden deneyin."
+                     : r == UPD_HASH     ? L"İndirilen dosya doğrulanamadı, güncelleme kurulmadı."
+                     : r == UPD_INSTALL  ? L"Güncelleme kurulamadı, eski sürüm çalışmaya devam ediyor." : nullptr;
+    if (t) error_balloon(t);
+}
+
 static HMENU settings_menu()
 {
     HMENU m = CreatePopupMenu();
@@ -234,6 +316,8 @@ static HMENU settings_menu()
     for (int i = 0; i < N_TOGGLES; i++)
         AppendMenuW(m, MF_STRING | (get_setting(TOGGLES[i].key) == L"1" ? MF_CHECKED : 0), ID_SETTING + N_CHOICES + i, TOGGLES[i].label);
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(m, MF_STRING | (get_setting(L"update") == L"1" ? MF_CHECKED : 0), ID_AUTOCHECK, L"Güncellemeleri günde bir denetle");
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, ID_DEFAULTS, L"Varsayılanlara dön");
     return m;
 }
@@ -243,12 +327,15 @@ static void show_menu()
     DWORD st = query_state();
     HMENU m = CreatePopupMenu();
     const wchar_t* label = st == SERVICE_RUNNING ? L"Durum: Açık" : st == SERVICE_STOPPED ? L"Durum: Kapalı" : st == 0 ? L"Durum: hizmet kurulu değil" : L"Durum: geçiş yapılıyor";
-    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, label);
+    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, (std::wstring(label) + L"   (SafeDPI " + widen(APP_VERSION) + L")").c_str());
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING | (st == SERVICE_STOPPED ? 0 : MF_GRAYED), ID_ON, L"Aç");
     AppendMenuW(m, MF_STRING | (st == SERVICE_RUNNING ? 0 : MF_GRAYED), ID_OFF, L"Kapat");
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_POPUP | (st == 0 || g_applying ? MF_GRAYED : 0), (UINT_PTR)settings_menu(), L"Ayarlar");
+    UINT busy = g_upd_busy ? MF_GRAYED : 0;
+    if (!g_new.version.empty()) AppendMenuW(m, MF_STRING | busy, ID_UPDATE, (widen(g_new.version) + (busy ? L" sürümüne güncelleniyor..." : L" sürümüne güncelle")).c_str());
+    else AppendMenuW(m, MF_STRING | busy, ID_CHECK, L"Güncellemeleri denetle");
     AppendMenuW(m, MF_STRING, ID_LOG, L"Kayıt dosyasını aç");
     AppendMenuW(m, MF_STRING, ID_EXIT, L"Simgeyi kapat (SafeDPI çalışmaya devam eder)");
     SetMenuDefaultItem(m, st == SERVICE_RUNNING ? ID_OFF : ID_ON, FALSE);
@@ -269,6 +356,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) show_menu();
         else if (LOWORD(lp) == WM_LBUTTONDBLCLK) { DWORD st = query_state(); if (st == SERVICE_RUNNING) set_service(false); else if (st == SERVICE_STOPPED) set_service(true); }
         else if (LOWORD(lp) == WM_LBUTTONUP) show_menu();
+        else if (LOWORD(lp) == NIN_BALLOONUSERCLICK && g_balloon_is_update) start_update();
         return 0;
     case WM_COMMAND:
         switch (LOWORD(wp)) {
@@ -277,10 +365,22 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         case ID_LOG: open_log(); break;
         case ID_EXIT: DestroyWindow(h); break;
         case ID_DEFAULTS: change_setting(nullptr, nullptr); break;
+        case ID_CHECK:  start_check(true); break;
+        case ID_UPDATE: start_update(); break;
+        case ID_AUTOCHECK:   // tray-only setting, the service does not need a restart
+            WritePrivateProfileStringW(L"SafeDPI", L"update", get_setting(L"update") == L"1" ? L"0" : L"1", data_file(L"config.ini").c_str());
+            break;
         default: if (LOWORD(wp) >= ID_SETTING) on_setting(LOWORD(wp) - ID_SETTING);
         }
         return 0;
-    case WM_TIMER: update_icon(); return 0;
+    case WM_TIMER:
+        if (wp == TIMER_UPDATE) {
+            SetTimer(h, TIMER_UPDATE, 24 * 3600 * 1000, nullptr);
+            if (get_setting(L"update") == L"1") start_check(false);
+        } else update_icon();
+        return 0;
+    case WM_CHECKED: on_checked((CheckResult*)lp); return 0;
+    case WM_UPDATED: on_updated((int)wp); return 0;
     case WM_APPLIED:
         update_icon(true);
         InterlockedExchange(&g_applying, 0);
@@ -336,7 +436,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdline, int)
     wcscpy_s(g_nid.szTip, L"SafeDPI");
     Shell_NotifyIconW(NIM_ADD, &g_nid);
     update_icon(true);
-    SetTimer(g_hwnd, 1, 1500, nullptr);
+    SetTimer(g_hwnd, TIMER_POLL, 1500, nullptr);
+    SetTimer(g_hwnd, TIMER_UPDATE, 60 * 1000, nullptr);   // first check a minute after logon, then daily
+    clean_update_dir();
 
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }

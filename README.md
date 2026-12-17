@@ -46,8 +46,14 @@ Simgeye sağ tıklayın → **Ayarlar**. Seçim hemen uygulanır: SafeDPI bir ik
 | Parçaları ters sırada gönder | açık (varsayılan) |
 | HTTP (port 80) isteklerini de böl | kapalı (varsayılan) |
 | Ayrıntılı kayıt | kapalı (varsayılan) |
+| Güncellemeleri günde bir denetle | açık (varsayılan) |
 
 Ayarlar `C:\ProgramData\SafeDPI\config.ini` dosyasında durur ve hizmetin komut satırındaki değerlerin önüne geçer. Hizmet yalnızca bu tablodaki değerleri kabul eder. Başka bir DNS sunucusu ya da alan adı listesi için aşağıdaki komut satırı seçeneklerini kullanın.
+
+### Güncelleme
+Tray, yeni sürüm olup olmadığına günde bir GitHub'dan bakar ve varsa bir kez bildirir. Kurmak için menüden **… sürümüne güncelle** deyip UAC'yi onaylamanız yeterli. Dosya indirilir, GitHub'ın verdiği SHA256 özetiyle karşılaştırılır ve kurulur; ayarlar korunur. Siz istemeden hiçbir şey kurulmaz. Hemen bakmak için **Güncellemeleri denetle** seçeneğini kullanın. Denetim GitHub'a yapılan sıradan bir web isteğidir, başka veri gönderilmez.
+
+1.3.0'dan eski sürümlerde bu özellik yoktur, 1.3.0'ı bir kez elle kurun.
 
 ### Komut satırı seçenekleri
 | Seçenek | Açıklama |
@@ -68,6 +74,7 @@ Ayarlar `C:\ProgramData\SafeDPI\config.ini` dosyasında durur ve hizmetin komut 
 Konsolda denemek için yönetici olarak `safedpi.exe -v --domains ...` komutunu çalıştırın, Ctrl+C ile durdurun.
 
 ### Derleme
+- Sürüm numarası `VERSION` dosyasındadır. Yayımlarken etiket `vX.Y.Z`, dosya adı `SafeDPI-X.Y.Z.msi` olmalıdır; uygulama içi güncelleme bunlara bakar.
 - **Programlar:** Visual Studio 2022/2026 C++ araçlarıyla `build.cmd` dosyasını çalıştırın. Çıktılar `bin\safedpi.exe` (hizmet) ve `bin\safedpi-tray.exe` (tray simgesi) olur.
 - **MSI:** `installer\build_msi.cmd` dosyasını çalıştırın. WiX 5 gerekir: `dotnet tool install --global wix --version 5.0.2`. Çıktı `bin\SafeDPI-x.y.z.msi` olur.
 - `ndis\` klasörü [wiresock/ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 kaynaklarıdır (MIT, `ndis\LICENSE`) ve programın içine statik olarak derlenir.
@@ -97,6 +104,8 @@ SafeDPI is a GoodbyeDPI-style DPI bypass that uses the **WinpkFilter (ndisrd) dr
 2. Run `SafeDPI-x.y.z.msi` from Releases (Windows 10/11 x64). It installs the WinpkFilter driver if it is missing, the auto-start service, and a tray icon (green = on, grey = off) that turns it on and off without a UAC prompt. If you installed 1.0.1 or 1.0.2 with `SafeDPI-Setup.exe`, uninstall that first.
 
 **Settings:** right-click the tray icon → *Ayarlar* to change scope, DNS, split position, fake ClientHello, order, HTTP and verbose logging. They apply at once without UAC. The service accepts only this fixed set of values from `%ProgramData%\SafeDPI\config.ini`.
+
+**Updates (1.3.0+):** the tray checks GitHub once a day (can be turned off) and shows one notification per new version. Choosing *… sürümüne güncelle* downloads the MSI, checks its SHA256 against GitHub's value and installs it after one UAC prompt. Nothing is installed unless you ask for it.
 
 For a manual install, install WinpkFilter yourself and run `safedpi.exe --install [options]` as administrator.
 
