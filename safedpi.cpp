@@ -1,8 +1,8 @@
-// SafeDPI - GoodbyeDPI-style DPI bypass on top of WinpkFilter (ndisrd) instead of WinDivert.
+// SafeDPI - DPI bypass on top of WinpkFilter (ndisrd) instead of WinDivert.
 // Why: PS Remote Play 9.x (Theia protector) kills itself when the WinDivert driver is loaded.
 //      The WinpkFilter driver is not on its list (tested 09.12.2026).
 //
-// What it does (same idea as GoodbyeDPI "-5"):
+// What it does:
 //   * Outgoing TLS ClientHello (TCP/443): split the first data segment at byte N (default 2)
 //     and send the pieces in reverse order; optionally send a fake ClientHello first
 //     (low TTL = never reaches the server, or a bad sequence number = server ignores it).
@@ -353,7 +353,7 @@ static bool handle_tcp_out(HANDLE adapter, INTERMEDIATE_BUFFER& buf, int eth_len
     if (dport == 443 && is_client_hello(payload, plen)) {
         sni = find_sni(payload, plen);
         if (g_cfg.domains.empty()) {
-            target = true;                                   // every ClientHello, like GoodbyeDPI
+            target = true;                                   // every ClientHello
         } else if (!sni.empty()) {
             target = domain_match(sni);                      // SNI visible in the first segment
             if (target) { uint32_t d; memcpy(&d, ip + 16, 4); g_target_ips.insert(d); }
@@ -971,7 +971,7 @@ static int install_service(const std::string& args)
         SetServiceObjectSecurity(s, DACL_SECURITY_INFORMATION, sd);
         LocalFree(sd);
     }
-    SERVICE_DESCRIPTIONA d{ (LPSTR)"DPI bypass (GoodbyeDPI style) on the WinpkFilter driver; works together with PS Remote Play 9.x" };
+    SERVICE_DESCRIPTIONA d{ (LPSTR)"DPI bypass on the WinpkFilter driver; works together with PS Remote Play 9.x" };
     ChangeServiceConfig2A(s, SERVICE_CONFIG_DESCRIPTION, &d);
     BOOL ok = StartServiceA(s, 0, nullptr);
     printf("service installed: %s\nstart: %s (%lu)\n", cmd.c_str(), ok ? "ok" : "failed", ok ? 0 : GetLastError());

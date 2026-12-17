@@ -47,7 +47,7 @@
       <Component Id="ServiceExe" Bitness="always64">
         <File Id="SafeDpiExe" Source="..\bin\safedpi.exe" KeyPath="yes" />
         <ServiceInstall Id="SafeDpiService" Name="SafeDPI" DisplayName="SafeDPI"
-                        Description="DPI bypass (GoodbyeDPI style) on the WinpkFilter driver; works together with PS Remote Play 9.x"
+                        Description="DPI bypass on the WinpkFilter driver; works together with PS Remote Play 9.x"
                         Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem"
                         Arguments="--service --domains $(var.Domains) --log &quot;[DATAFOLDER]safedpi.log&quot;">
           <ServiceDependency Id="ndisrd" />
