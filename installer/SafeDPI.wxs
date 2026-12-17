@@ -11,16 +11,32 @@
     <Icon Id="safedpi.ico" SourceFile="safedpi.ico" />
     <Property Id="ARPPRODUCTICON" Value="safedpi.ico" />
 
-    <!-- WinpkFilter (Windows Packet Filter) driver is required -->
+    <!-- The WinpkFilter (ndisrd) driver is included and installed only if it is missing.
+         NDISRD_FOUND: driver already present.  DRIVER_OWNED: an earlier SafeDPI MSI installed it.
+         NTK_FOUND: NT KERNEL's own WinpkFilter package is installed (then never remove the driver). -->
     <Property Id="NDISRD_FOUND">
       <RegistrySearch Id="NdisrdSearch" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\ndisrd"
                       Name="ImagePath" Type="raw" Bitness="always64" />
     </Property>
-    <Launch Condition="Installed OR NDISRD_FOUND"
-            Message="Önce WinpkFilter sürücüsünü kurun (Windows Packet Filter): https://github.com/wiresock/ndisapi/releases" />
+    <Property Id="DRIVER_OWNED">
+      <RegistrySearch Id="DriverOwnedSearch" Root="HKLM" Key="Software\SafeDPI"
+                      Name="DriverInstalled" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="NTK_FOUND">
+      <RegistrySearch Id="NtkSearch" Root="HKLM" Key="Software\NTKernelResources\WinpkFilter"
+                      Name="InstallLocation" Type="raw" Bitness="always64" />
+    </Property>
+    <!-- MSI reports VersionNT=603 on Windows 10/11, so check the build number instead -->
+    <Property Id="WINBUILD">
+      <RegistrySearch Id="WinBuildSearch" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+                      Name="CurrentMajorVersionNumber" Type="raw" Bitness="always64" />
+    </Property>
+    <Launch Condition="Installed OR WINBUILD" Message="SafeDPI için Windows 10 veya 11 (64 bit) gerekir." />
 
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="SafeDPI" />
+      <Directory Id="INSTALLFOLDER" Name="SafeDPI">
+        <Directory Id="DRIVERFOLDER" Name="driver" />
+      </Directory>
     </StandardDirectory>
     <StandardDirectory Id="CommonAppDataFolder">
       <Directory Id="DATAFOLDER" Name="SafeDPI" />
@@ -58,6 +74,23 @@
       </Component>
     </ComponentGroup>
 
+    <!-- unmodified, Microsoft-signed driver files from NT KERNEL's WinpkFilter package -->
+    <ComponentGroup Id="Driver" Directory="DRIVERFOLDER">
+      <Component Id="DriverInf" Bitness="always64">
+        <File Id="NdisrdInf" Name="ndisrd_lwf.inf" Source="$(var.DriverDir)\FILE_win10_x64_Drivers_INF" KeyPath="yes" />
+      </Component>
+      <Component Id="DriverSys" Bitness="always64">
+        <File Id="NdisrdSys" Name="ndisrd.sys" Source="$(var.DriverDir)\FILE_win10_x64_Drivers_SYS" KeyPath="yes" />
+      </Component>
+      <Component Id="DriverCat" Bitness="always64">
+        <File Id="NdisrdCat" Name="ndisrd.cat" Source="$(var.DriverDir)\FILE_win10_x64_Drivers_CAT" KeyPath="yes" />
+      </Component>
+      <Component Id="DriverMarker" Guid="B7A0C0B4-5E0B-4B8C-9B0D-5D3E0C7A1F62" Bitness="always64"
+                 Condition="NOT NDISRD_FOUND OR DRIVER_OWNED">
+        <RegistryValue Root="HKLM" Key="Software\SafeDPI" Name="DriverInstalled" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
     <Component Id="DataFolder" Directory="DATAFOLDER" Guid="2D9E3B9C-31A7-4E6B-9C3F-6A0E5C1B7D24" Bitness="always64">
       <CreateFolder />
       <RemoveFile Id="RemoveLogs" Name="*.log" On="uninstall" />
@@ -66,6 +99,7 @@
 
     <Feature Id="Main" Title="SafeDPI" Level="1">
       <ComponentGroupRef Id="Main" />
+      <ComponentGroupRef Id="Driver" />
       <ComponentRef Id="DataFolder" />
     </Feature>
 
@@ -75,7 +109,24 @@
     <!-- start the tray icon right after installing -->
     <CustomAction Id="LaunchTray" Directory="INSTALLFOLDER"
                   ExeCommand="&quot;[INSTALLFOLDER]safedpi-tray.exe&quot;" Return="asyncNoWait" Impersonate="yes" />
+
+    <!-- driver install/remove with Windows' own netcfg.exe (same command as NT KERNEL's package) -->
+    <CustomAction Id="SetInstallDriver" Property="InstallDriver"
+                  Value="&quot;[System64Folder]netcfg.exe&quot; -v -l &quot;[DRIVERFOLDER]ndisrd_lwf.inf&quot; -c s -i nt_ndisrd" />
+    <CustomAction Id="InstallDriver" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="SetRollbackDriver" Property="RollbackDriver" Value="&quot;[System64Folder]netcfg.exe&quot; -v -u nt_ndisrd" />
+    <CustomAction Id="RollbackDriver" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="SetRemoveDriver" Property="RemoveDriver" Value="&quot;[System64Folder]netcfg.exe&quot; -v -u nt_ndisrd" />
+    <CustomAction Id="RemoveDriver" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+
     <InstallExecuteSequence>
+      <Custom Action="SetRemoveDriver" Before="RemoveDriver" Condition="REMOVE=&quot;ALL&quot;" />
+      <Custom Action="RemoveDriver" After="DeleteServices"
+              Condition="REMOVE=&quot;ALL&quot; AND DRIVER_OWNED AND NOT NTK_FOUND AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="SetRollbackDriver" Before="RollbackDriver" Condition="NOT REMOVE" />
+      <Custom Action="RollbackDriver" Before="InstallDriver" Condition="NOT REMOVE AND NOT NDISRD_FOUND" />
+      <Custom Action="SetInstallDriver" Before="InstallDriver" Condition="NOT REMOVE" />
+      <Custom Action="InstallDriver" Before="InstallServices" Condition="NOT REMOVE AND NOT NDISRD_FOUND" />
       <Custom Action="LaunchTray" After="InstallFinalize" Condition="NOT REMOVE" />
     </InstallExecuteSequence>
   </Package>

@@ -1,19 +1,21 @@
 @echo off
-rem Build bin\SafeDPI-<version>.msi and bin\SafeDPI-Setup-<version>.exe with WiX 5
+rem Build bin\SafeDPI-<version>.msi (service + tray + WinpkFilter driver) with WiX 5
 rem   dotnet tool install --global wix --version 5.0.2
 setlocal
-set VERSION=1.0.2
+set VERSION=1.1.0
 set DOMAINS=discord.com,discord.gg,discordapp.com,discordapp.net,discord.media,discord.co,discordcdn.com,discord.new,dis.gd,discordstatus.com
 set NDIS_TAG=v3.6.2
 set NDIS_MSI=Windows.Packet.Filter.3.6.2.1.x64.msi
+set NDIS_SHA256=9C388C0B7F189F7FA98720BAE2CAECF7D64F30910838B80B438ECF8956B8502C
 cd /d "%~dp0"
 wix extension add -g WixToolset.Util.wixext/5.0.2 >nul 2>nul
-wix extension add -g WixToolset.BootstrapperApplications.wixext/5.0.2 >nul 2>nul
 
-rem the WinpkFilter MSI is only needed at build time (for its hash); setup.exe downloads it from GitHub
+rem driver files are taken unmodified from NT KERNEL's official package (not kept in this repository)
 if not exist deps mkdir deps
-if not exist deps\%NDIS_MSI% powershell -NoProfile -Command "Invoke-WebRequest https://github.com/wiresock/ndisapi/releases/download/%NDIS_TAG%/%NDIS_MSI% -OutFile deps\%NDIS_MSI% -UseBasicParsing" || exit /b 1
+if not exist deps\%NDIS_MSI% powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest https://github.com/wiresock/ndisapi/releases/download/%NDIS_TAG%/%NDIS_MSI% -OutFile deps\%NDIS_MSI% -UseBasicParsing" || exit /b 1
+powershell -NoProfile -Command "if ((Get-FileHash deps\%NDIS_MSI%).Hash -ne '%NDIS_SHA256%') { Write-Host 'driver MSI: wrong SHA256'; exit 1 }" || exit /b 1
+if exist deps\x rmdir /s /q deps\x
+wix msi decompile deps\%NDIS_MSI% -x deps\x -o deps\ndis.wxs >nul || exit /b 1
 
-wix build SafeDPI.wxs -arch x64 -ext WixToolset.Util.wixext -d Version=%VERSION% -d Domains=%DOMAINS% -o ..\bin\SafeDPI-%VERSION%.msi || exit /b 1
-wix build Bundle.wxs -arch x64 -ext WixToolset.Util.wixext -ext WixToolset.BootstrapperApplications.wixext -d Version=%VERSION% -d NdisTag=%NDIS_TAG% -d NdisMsi=%NDIS_MSI% -o ..\bin\SafeDPI-Setup-%VERSION%.exe || exit /b 1
-echo ok: bin\SafeDPI-%VERSION%.msi  bin\SafeDPI-Setup-%VERSION%.exe
+wix build SafeDPI.wxs -arch x64 -ext WixToolset.Util.wixext -d Version=%VERSION% -d Domains=%DOMAINS% -d DriverDir=deps\x\File -o ..\bin\SafeDPI-%VERSION%.msi || exit /b 1
+echo ok: bin\SafeDPI-%VERSION%.msi

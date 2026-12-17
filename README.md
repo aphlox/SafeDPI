@@ -22,17 +22,17 @@ GoodbyeDPI ve zapret'in kullandığı **WinDivert** sürücüsü bu listede (kod
 
 ### Kurulum
 1. GoodbyeDPI ya da zapret varsa **durdurun ve otomatik başlamasını kapatın**. WinDivert yüklüyken Remote Play kapanır, ayrıca ikisi aynı anda çalışmamalı.
-2. [Releases](../../releases) sayfasından **`SafeDPI-Setup-x.y.z.exe`** dosyasını indirip çalıştırın. Kurulum şunları yapar:
-   - **WinpkFilter sürücüsü** kurulu değilse, resmi sürümünü [wiresock/ndisapi](https://github.com/wiresock/ndisapi/releases) GitHub sayfasından indirip kurar. Sürücü kurulum dosyasına gömülü değildir, çünkü ücretsiz lisansı yeniden dağıtıma izin vermiyor. Bu yüzden kurulum sırasında internet gerekir. SafeDPI kaldırılsa da sürücü yerinde kalır.
+2. [Releases](../../releases) sayfasından **`SafeDPI-x.y.z.msi`** dosyasını indirip çalıştırın. Başka bir şey kurmanız gerekmez (Windows 10/11, 64 bit). Kurulum şunları yapar:
+   - **WinpkFilter sürücüsü** yoksa kurar. Sürücü MSI'nin içindedir, internet gerekmez.
    - **SafeDPI** Windows hizmetini kurar ve başlatır. Hizmet açılışta otomatik başlar ve Discord alan adlarıyla çalışır.
    - **Sistem tepsisine (tray) simge** ekler. Simge her oturum açılışında başlar. Yeşil açık, gri kapalı demektir. Sağ tık menüsünden ya da çift tıkla, UAC sormadan açılıp kapatılabilir. Kapatmak geçicidir: her oturum açılışında SafeDPI yeniden açılır (Hızlı Başlatma açıkken bile).
    - Kayıt dosyası: `C:\ProgramData\SafeDPI\safedpi.log`.
 
-Kaldırmak için: Ayarlar → Uygulamalar → SafeDPI.
+Kaldırmak için: Ayarlar → Uygulamalar → SafeDPI. Sürücüyü SafeDPI kurduysa o da kaldırılır; daha önce ayrıca kurulmuşsa yerinde kalır.
 
-**Yalnızca MSI:** WinpkFilter'ı [kendiniz kurduysanız](https://github.com/wiresock/ndisapi/releases) `SafeDPI-x.y.z.msi` dosyası da yeterli. MSI, sürücü kurulu değilse kurulmaz.
+1.0.1 veya 1.0.2'yi `SafeDPI-Setup.exe` ile kurduysanız önce onu kaldırın, sonra yeni MSI'yi kurun.
 
-**Elle kurulum (MSI olmadan):** yönetici olarak `safedpi.exe --install --domains discord.com,discord.gg,... --log C:\ProgramData\SafeDPI\safedpi.log`. Kaldırmak için `safedpi.exe --uninstall`.
+**Elle kurulum (MSI olmadan):** [WinpkFilter'ı](https://github.com/wiresock/ndisapi/releases) ayrıca kurun, sonra yönetici olarak `safedpi.exe --install --domains discord.com,discord.gg,... --log C:\ProgramData\SafeDPI\safedpi.log`. Kaldırmak için `safedpi.exe --uninstall`.
 
 ### Seçenekler
 | Seçenek | Açıklama |
@@ -56,6 +56,7 @@ Konsolda denemek için yönetici olarak `safedpi.exe -v --domains ...` komutunu 
 - **Programlar:** Visual Studio 2022/2026 C++ araçlarıyla `build.cmd` dosyasını çalıştırın. Çıktılar `bin\safedpi.exe` (hizmet) ve `bin\safedpi-tray.exe` (tray simgesi) olur.
 - **MSI:** `installer\build_msi.cmd` dosyasını çalıştırın. WiX 5 gerekir: `dotnet tool install --global wix --version 5.0.2`. Çıktı `bin\SafeDPI-x.y.z.msi` olur.
 - `ndis\` klasörü [wiresock/ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 kaynaklarıdır (MIT, `ndis\LICENSE`) ve programın içine statik olarak derlenir.
+- WinpkFilter sürücüsü (`ndisrd`) NT KERNEL'e aittir ve SafeDPI'nin MIT lisansı kapsamında **değildir**; [kendi lisansı](https://www.ntkernel.com/windows-packet-filter/licensing/) geçerlidir. Bu depoda yer almaz, MSI derlenirken resmi paketten değiştirilmeden alınır.
 
 ### Notlar
 - Koruma yazılımları (banka, anti-cheat, Sony'nin koruması) yüklü sürücüleri listeleyebilir. WinpkFilter bugün listelerde değil, ama ileride eklenmeyeceğinin garantisi yok.
@@ -78,11 +79,10 @@ SafeDPI is a GoodbyeDPI-style DPI bypass that uses the **WinpkFilter (ndisrd) dr
 
 **Install:**
 1. Stop and disable GoodbyeDPI/zapret.
-2. If you use the plain MSI, install [Windows Packet Filter](https://github.com/wiresock/ndisapi/releases) first.
-3. Or simply run `SafeDPI-Setup-x.y.z.exe` from Releases: it downloads and installs the official WinpkFilter driver if missing (not bundled, as its free license does not allow redistribution), then installs the auto-start service and a tray icon (green = on, grey = off) that turns it on and off without a UAC prompt.
+2. Run `SafeDPI-x.y.z.msi` from Releases (Windows 10/11 x64). It installs the WinpkFilter driver if it is missing, the auto-start service, and a tray icon (green = on, grey = off) that turns it on and off without a UAC prompt. If you installed 1.0.1 or 1.0.2 with `SafeDPI-Setup.exe`, uninstall that first.
 
-For a manual install, run `safedpi.exe --install [options]` as administrator.
+For a manual install, install WinpkFilter yourself and run `safedpi.exe --install [options]` as administrator.
 
-**Build:** run `build.cmd` (MSVC). For the MSI, run `installer\build_msi.cmd` (WiX 5). Bundled [ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 sources are MIT licensed.
+**Build:** run `build.cmd` (MSVC). For the MSI, run `installer\build_msi.cmd` (WiX 5). Bundled [ndisapi](https://github.com/wiresock/ndisapi) v3.6.2 sources are MIT licensed. The WinpkFilter driver inside the MSI belongs to NT KERNEL and is covered by [its own license](https://www.ntkernel.com/windows-packet-filter/licensing/), not by SafeDPI's MIT license.
 
 Use at your own risk and in line with your local laws.
