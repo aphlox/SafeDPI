@@ -94,7 +94,6 @@ static void update_icon(bool force = false)
 {
     DWORD st = query_state();
     if (st == g_last && !force) return;
-    DWORD prev = g_last;
     g_last = st;
     int idx; const wchar_t* tip;
     switch (st) {
@@ -106,12 +105,6 @@ static void update_icon(bool force = false)
     g_nid.hIcon = g_icons[idx];
     g_nid.uFlags = NIF_ICON | NIF_TIP;
     wcsncpy_s(g_nid.szTip, tip, _TRUNCATE);
-    if (!g_applying && prev != 0xffffffff && (st == SERVICE_RUNNING || st == SERVICE_STOPPED) && prev != st) {
-        g_nid.uFlags |= NIF_INFO;
-        wcsncpy_s(g_nid.szInfoTitle, L"SafeDPI", _TRUNCATE);
-        wcsncpy_s(g_nid.szInfo, st == SERVICE_RUNNING ? L"Açıldı" : L"Kapatıldı", _TRUNCATE);
-        g_nid.dwInfoFlags = NIIF_NONE | NIIF_NOSOUND;
-    }
     Shell_NotifyIconW(NIM_MODIFY, &g_nid);
 }
 
@@ -178,18 +171,19 @@ static DWORD WINAPI restart_thread(LPVOID)
     return 0;
 }
 
-static void balloon(const wchar_t* text, bool error)
+// Notifications are for errors only: the icon colour and the menu already show the state.
+static void error_balloon(const wchar_t* text)
 {
     g_nid.uFlags = NIF_INFO;
     wcsncpy_s(g_nid.szInfoTitle, L"SafeDPI", _TRUNCATE);
     wcsncpy_s(g_nid.szInfo, text, _TRUNCATE);
-    g_nid.dwInfoFlags = (error ? NIIF_ERROR : NIIF_NONE) | NIIF_NOSOUND;
+    g_nid.dwInfoFlags = NIIF_ERROR | NIIF_NOSOUND;
     Shell_NotifyIconW(NIM_MODIFY, &g_nid);
 }
 
 static void apply_settings()
 {
-    if (query_state() != SERVICE_RUNNING) { balloon(L"Ayar kaydedildi. SafeDPI açılınca uygulanacak.", false); return; }
+    if (query_state() != SERVICE_RUNNING) return;   // saved; applies when SafeDPI is turned on
     InterlockedExchange(&g_applying, 1);
     HANDLE t = CreateThread(nullptr, 0, restart_thread, nullptr, 0, nullptr);
     if (t) CloseHandle(t); else InterlockedExchange(&g_applying, 0);
@@ -290,7 +284,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_APPLIED:
         update_icon(true);
         InterlockedExchange(&g_applying, 0);
-        balloon(wp ? L"Ayarlar uygulandı" : L"SafeDPI yeni ayarlarla başlatılamadı. Ayrıntı kayıt dosyasında.", !wp);
+        if (!wp) error_balloon(L"SafeDPI yeni ayarlarla başlatılamadı. Ayrıntı kayıt dosyasında.");
         return 0;
     case WM_DESTROY: Shell_NotifyIconW(NIM_DELETE, &g_nid); PostQuitMessage(0); return 0;
     }
